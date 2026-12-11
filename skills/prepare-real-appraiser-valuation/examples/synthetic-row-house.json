@@ -1,0 +1,553 @@
+{
+  "case": {
+    "reference": "TRAINING-001",
+    "requester": "HDFC BANK LTD",
+    "branch": "Vidhyadhar Nagar",
+    "program": "",
+    "property_type": "Row House",
+    "report_type": "Land and Building",
+    "inspection_date": "2025-03-24",
+    "effective_date": "2025-03-25",
+    "report_date": "2025-03-26",
+    "purpose": "Training technical valuation"
+  },
+  "evidence": {
+    "E1": "Synthetic Case Document, engagement and property description, p. 1.",
+    "E2": "Synthetic inspection, parcels and per-floor measurements, pp. 2–3.",
+    "E3": "Synthetic market and construction-cost evidence, dated 25 March 2025, p. 4. Inclusive basis and two fictional adjusted land indicators are stated.",
+    "E4": "Synthetic exercise instructions, p. 5. Current-date basis, depreciation treatment and exercise-only disposal percentages. Figures here have no lender policy authority.",
+    "E5": "Synthetic guideline extract, effective 25 March 2025, p. 6. Land schedule and stated unit.",
+    "E6": "Synthetic construction-cost schedule, p. 4b, effective 25 March 2025. Separate built-up rate."
+  },
+  "fields": {
+    "request": {
+      "text": "TRAINING-001",
+      "sources": [
+        "E1"
+      ]
+    },
+    "branch": {
+      "text": "HDFC BANK LTD, Vidhyadhar Nagar. Training example.",
+      "sources": [
+        "E1"
+      ]
+    },
+    "asset": {
+      "text": "One synthetic parcel with a partially completed building.",
+      "sources": [
+        "E1"
+      ]
+    },
+    "purpose": {
+      "text": "Demonstrate preparation of an unsigned technical valuation.",
+      "sources": [
+        "E1"
+      ]
+    },
+    "dates": {
+      "text": "Visited 24 March 2025. Effective 25 March 2025. Drafted 26 March 2025.",
+      "sources": [
+        "E1"
+      ]
+    },
+    "address_doc": {
+      "text": "Training Parcel A, demonstration unit.",
+      "sources": [
+        "E1"
+      ]
+    },
+    "address_site": {
+      "text": "Training Parcel A, matched to the supplied plan.",
+      "sources": [
+        "E2"
+      ]
+    },
+    "method": {
+      "text": "Parcel at supported land rate plus independently assessed construction. One unfinished floor.",
+      "sources": [
+        "E4"
+      ]
+    },
+    "identification": {
+      "text": "Training site marker and dimensions reconcile to the parcel plan.",
+      "sources": [
+        "E2"
+      ]
+    },
+    "area_reason": {
+      "text": "Adopt 100 square yards of parcel and 400 square feet of permitted floor area. They measure different components.",
+      "sources": [
+        "E2"
+      ]
+    },
+    "rate_reason": {
+      "text": "Two adjusted synthetic land indicators bracket the adopted rate. A separate dated exercise schedule supports the construction rate.",
+      "sources": [
+        "E3"
+      ]
+    },
+    "stage": {
+      "text": "One floor at 50% progress. The supplied exercise applies 10% depreciation to the construction component.",
+      "sources": [
+        "E4"
+      ]
+    },
+    "limitations": {
+      "text": "Training inputs and assumptions apply only to this example.",
+      "sources": [
+        "E4"
+      ]
+    },
+    "parcel_area": {
+      "number": "100",
+      "unit": "sq.yd",
+      "sources": [
+        "E2"
+      ],
+      "basis": "land"
+    },
+    "parcel_rate": {
+      "number": "1000",
+      "unit": "INR/sq.ft",
+      "sources": [
+        "E3"
+      ],
+      "basis": "land"
+    },
+    "floor_area": {
+      "number": "400",
+      "unit": "sq.ft",
+      "sources": [
+        "E2"
+      ],
+      "basis": "built-up"
+    },
+    "build_rate": {
+      "number": "1200",
+      "unit": "INR/sq.ft",
+      "sources": [
+        "E6"
+      ],
+      "basis": "built-up"
+    },
+    "progress_pct": {
+      "number": "50",
+      "unit": "%",
+      "sources": [
+        "E2"
+      ],
+      "applies_to": [
+        {
+          "output": "current_build",
+          "base": "construction"
+        }
+      ]
+    },
+    "depr_pct": {
+      "number": "10",
+      "unit": "%",
+      "sources": [
+        "E4"
+      ],
+      "applies_to": [
+        {
+          "output": "depreciation",
+          "base": "current_build"
+        },
+        {
+          "output": "completed_depreciation",
+          "base": "construction"
+        }
+      ]
+    },
+    "real_pct": {
+      "number": "80",
+      "unit": "%",
+      "sources": [
+        "E4"
+      ],
+      "applies_to": [
+        {
+          "output": "realizable",
+          "base": "market"
+        }
+      ]
+    },
+    "forced_pct": {
+      "number": "72.5",
+      "unit": "%",
+      "sources": [
+        "E4"
+      ],
+      "applies_to": [
+        {
+          "output": "forced",
+          "base": "market"
+        }
+      ]
+    },
+    "guideline_rate": {
+      "number": "7500",
+      "unit": "INR/sq.yd",
+      "sources": [
+        "E5"
+      ],
+      "basis": "land"
+    },
+    "land_value": {
+      "calc": {
+        "op": "area_rate",
+        "args": [
+          "parcel_area",
+          "parcel_rate"
+        ]
+      },
+      "sources": [
+        "E3"
+      ],
+      "component": "A-land"
+    },
+    "construction": {
+      "calc": {
+        "op": "area_rate",
+        "args": [
+          "floor_area",
+          "build_rate"
+        ]
+      },
+      "sources": [
+        "E6"
+      ],
+      "component": "A-floor-1"
+    },
+    "current_build": {
+      "calc": {
+        "op": "percent",
+        "args": [
+          "construction",
+          "progress_pct"
+        ]
+      },
+      "sources": [
+        "E4"
+      ],
+      "valuation_basis": "market_current"
+    },
+    "depreciation": {
+      "calc": {
+        "op": "percent",
+        "args": [
+          "current_build",
+          "depr_pct"
+        ]
+      },
+      "sources": [
+        "E4"
+      ],
+      "valuation_basis": "market_current"
+    },
+    "net_construction": {
+      "calc": {
+        "op": "subtract",
+        "args": [
+          "current_build",
+          "depreciation"
+        ]
+      },
+      "sources": [
+        "E4"
+      ]
+    },
+    "as_is": {
+      "calc": {
+        "op": "sum",
+        "args": [
+          "land_value",
+          "net_construction"
+        ]
+      },
+      "sources": [
+        "E4"
+      ]
+    },
+    "market": {
+      "calc": {
+        "op": "sum",
+        "args": [
+          "as_is"
+        ]
+      },
+      "sources": [
+        "E4"
+      ]
+    },
+    "completed_depreciation": {
+      "calc": {
+        "op": "percent",
+        "args": [
+          "construction",
+          "depr_pct"
+        ]
+      },
+      "sources": [
+        "E4"
+      ],
+      "valuation_basis": "market_completed"
+    },
+    "completed_build": {
+      "calc": {
+        "op": "subtract",
+        "args": [
+          "construction",
+          "completed_depreciation"
+        ]
+      },
+      "sources": [
+        "E4"
+      ],
+      "valuation_basis": "market_completed"
+    },
+    "completed": {
+      "calc": {
+        "op": "sum",
+        "args": [
+          "land_value",
+          "completed_build"
+        ]
+      },
+      "sources": [
+        "E4"
+      ]
+    },
+    "realizable": {
+      "calc": {
+        "op": "percent",
+        "args": [
+          "market",
+          "real_pct"
+        ]
+      },
+      "sources": [
+        "E4"
+      ]
+    },
+    "forced": {
+      "calc": {
+        "op": "percent",
+        "args": [
+          "market",
+          "forced_pct"
+        ]
+      },
+      "sources": [
+        "E4"
+      ]
+    },
+    "guideline_land": {
+      "calc": {
+        "op": "area_rate",
+        "args": [
+          "parcel_area",
+          "guideline_rate"
+        ]
+      },
+      "sources": [
+        "E5"
+      ],
+      "valuation_basis": "guideline"
+    },
+    "government": {
+      "state": "pending",
+      "reason": "Only the land guideline is included. A building guideline or documented exclusion is required for the combined value.",
+      "sources": [
+        "E5"
+      ]
+    },
+    "insurance": {
+      "state": "pending",
+      "reason": "The engagement does not contain the insurable-cost definition."
+    },
+    "sources": {
+      "rows": [
+        {
+          "cells": [
+            "Request and case copy",
+            "Included",
+            "Site and parcel references reconcile"
+          ],
+          "sources": [
+            "E1"
+          ]
+        },
+        {
+          "cells": [
+            "Guideline extract",
+            "Land schedule only",
+            "Building guideline is pending"
+          ],
+          "sources": [
+            "E1"
+          ]
+        }
+      ]
+    },
+    "areas": {
+      "rows": [
+        {
+          "cells": [
+            "Parcel",
+            "100",
+            "100",
+            "100",
+            "100",
+            "sq.yd"
+          ],
+          "sources": [
+            "E2"
+          ]
+        },
+        {
+          "cells": [
+            "Built-up floor",
+            "400",
+            "400",
+            "400",
+            "400",
+            "sq.ft"
+          ],
+          "sources": [
+            "E2"
+          ]
+        }
+      ]
+    },
+    "comparables": {
+      "rows": [
+        {
+          "cells": [
+            "Synthetic indicator A, March 2025",
+            "Comparable training parcel",
+            "Land, INR/sq.ft",
+            "Adjusted indication 980",
+            "E3 p. 4"
+          ],
+          "sources": [
+            "E3"
+          ]
+        },
+        {
+          "cells": [
+            "Synthetic indicator B, March 2025",
+            "Comparable training parcel",
+            "Land, INR/sq.ft",
+            "Adjusted indication 1,020",
+            "E3 p. 4"
+          ],
+          "sources": [
+            "E3"
+          ]
+        }
+      ]
+    },
+    "land_work": {
+      "rows": [
+        {
+          "cells": [
+            {
+              "ref": "parcel_area"
+            },
+            "sq.yd",
+            {
+              "ref": "parcel_rate"
+            },
+            {
+              "ref": "land_value"
+            },
+            "E2 and E3"
+          ],
+          "sources": [
+            "E3"
+          ]
+        }
+      ]
+    },
+    "building_work": {
+      "rows": [
+        {
+          "cells": [
+            "One unfinished floor",
+            {
+              "ref": "floor_area"
+            },
+            {
+              "ref": "build_rate"
+            },
+            {
+              "ref": "construction"
+            },
+            {
+              "ref": "current_build"
+            },
+            {
+              "ref": "depreciation"
+            }
+          ],
+          "sources": [
+            "E3"
+          ]
+        }
+      ]
+    },
+    "govt_work": {
+      "rows": [
+        {
+          "cells": [
+            "Land",
+            {
+              "ref": "parcel_area"
+            },
+            {
+              "ref": "guideline_rate"
+            },
+            {
+              "ref": "guideline_land"
+            }
+          ],
+          "sources": [
+            "E5"
+          ]
+        }
+      ]
+    }
+  },
+  "attachments": [],
+  "review_questions": [
+    "Obtain the building guideline and insurable-cost basis if those outputs are required. Verify the applicable form issue before release."
+  ],
+  "evidence_details": {
+    "E1": {
+      "kind": "case",
+      "as_of": "2025-03-24"
+    },
+    "E2": {
+      "kind": "inspection",
+      "as_of": "2025-03-24"
+    },
+    "E3": {
+      "kind": "market",
+      "as_of": "2025-03-25"
+    },
+    "E4": {
+      "kind": "instruction",
+      "as_of": "2025-03-25"
+    },
+    "E5": {
+      "kind": "guideline",
+      "as_of": "2025-03-25"
+    },
+    "E6": {
+      "kind": "cost",
+      "as_of": "2025-03-25"
+    }
+  }
+}

@@ -1,0 +1,3105 @@
+{
+  "edition": "2026-12-observed-1",
+  "status": "Reconstructed unsigned review forms",
+  "forms": [
+    {
+      "id": "hdfc-standard",
+      "title": "Standard Valuation Report",
+      "routes": [
+        {
+          "requester": "HDFC",
+          "branch": "Vidhyadhar Nagar",
+          "properties": [
+            "Row House",
+            "Residential Flat"
+          ],
+          "programs": [],
+          "parent": ""
+        },
+        {
+          "requester": "HDFC BANK LTD",
+          "branch": "Vidhyadhar Nagar",
+          "properties": [
+            "Row House",
+            "Shop",
+            "Industrial"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "A. General details",
+          [
+            "asset",
+            "applicant",
+            "contact",
+            "address_site",
+            "landmark",
+            "request",
+            "owner",
+            "address_doc",
+            "dates",
+            "purpose"
+          ]
+        ],
+        [
+          "B. Surrounding locality details",
+          [
+            "jurisdiction",
+            "locality",
+            "access",
+            "identification"
+          ]
+        ],
+        [
+          "C. Property details",
+          [
+            "permitted_use",
+            "actual_use",
+            "amenities",
+            "ownership"
+          ]
+        ],
+        [
+          "D. Subject property details",
+          [
+            "occupancy",
+            "vacancy",
+            "contact",
+            "contact_identity",
+            "sources",
+            "rent",
+            "rent_rows",
+            "tax_maintenance",
+            "boundaries"
+          ]
+        ],
+        [
+          "E. Structural details",
+          [
+            "structure",
+            "floors",
+            "unit_count",
+            "composition",
+            "age_life"
+          ]
+        ],
+        [
+          "F. Quality of construction",
+          [
+            "exterior",
+            "frame",
+            "condition",
+            "common_condition",
+            "interior",
+            "finish_quality",
+            "amenities"
+          ]
+        ],
+        [
+          "G. Plan approvals",
+          [
+            "approvals",
+            "plan_ref",
+            "permission_ref",
+            "plan_conformity",
+            "deviations",
+            "demolition"
+          ]
+        ],
+        [
+          "H. Valuation for apartments, flats, shops, offices and builder floors",
+          [
+            "areas",
+            "unit_work",
+            "govt_work",
+            "government",
+            "rate_reason",
+            "market",
+            "realizable",
+            "realizable_words",
+            "forced",
+            "forced_words"
+          ]
+        ],
+        [
+          "H. Valuation for land and building",
+          [
+            "land_work",
+            "govt_work",
+            "rate_reason",
+            "land_value",
+            "areas",
+            "building_work",
+            "construction",
+            "market",
+            "government",
+            "replacement",
+            "insurance",
+            "realizable",
+            "realizable_words",
+            "forced",
+            "forced_words"
+          ]
+        ],
+        [
+          "I. Remarks",
+          [
+            "marketability",
+            "recommendation",
+            "field_remarks"
+          ]
+        ],
+        [
+          "J. Declaration",
+          [
+            "certification"
+          ]
+        ],
+        [
+          "Property photographs and location map",
+          [
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Choose the applicable valuation block from the supported asset and area basis. Identify the other block as inapplicable when justified. Reconcile the realizable and forced-sale amounts with their separately printed words lines.",
+        "The specimens displayed both 70% and 75% forced-sale figures. Record the applicable percentage, its named base and its authority for this case before calculating it. Keep insurance or reconstruction cost separate from the land-inclusive total.",
+        "The Industrial-labelled example used this standard report. Confirm the property components and purpose before treating industrial plant or machinery as valued."
+      ],
+      "labels": {
+        "request": "Loan application number",
+        "owner": "Name of document holder",
+        "forced": "Forced-sale value in figures",
+        "realizable": "Realizable value in figures",
+        "replacement": "Replacement or reconstruction cost",
+        "access": "Approach road and width"
+      },
+      "sources": "Generated Word and PDF",
+      "conditional": {
+        "H. Valuation for apartments, flats, shops, offices and builder floors": [
+          "Flat"
+        ],
+        "H. Valuation for land and building": [
+          "Land",
+          "Land and Building"
+        ]
+      }
+    },
+    {
+      "id": "lic-pvr-three",
+      "title": "Valuation Report by Panel Valuer for Home Loan",
+      "routes": [
+        {
+          "requester": "LIC PVR THREE",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House",
+            "Residential Flat"
+          ],
+          "programs": [
+            "PVR THREE"
+          ],
+          "parent": "LIC Housing Finance Limited"
+        }
+      ],
+      "sections": [
+        [
+          "1. Property details",
+          [
+            "branch",
+            "dates",
+            "applicant",
+            "owner",
+            "sources",
+            "address_doc",
+            "address_site",
+            "coordinates",
+            "actual_use",
+            "landmark",
+            "boundaries",
+            "utilities",
+            "price_trend",
+            "encumbrance"
+          ]
+        ],
+        [
+          "2. Drawing",
+          [
+            "approvals",
+            "deviations"
+          ]
+        ],
+        [
+          "3. Building details",
+          [
+            "structure",
+            "floors",
+            "age_life",
+            "condition",
+            "marketability",
+            "fsi",
+            "amenities"
+          ]
+        ],
+        [
+          "4. Valuation details for a house",
+          [
+            "land_work",
+            "building_work",
+            "govt_work",
+            "land_value",
+            "market",
+            "government"
+          ]
+        ],
+        [
+          "4. Valuation details for a flat",
+          [
+            "unit_work",
+            "govt_work",
+            "market",
+            "government"
+          ]
+        ],
+        [
+          "Estimate of improvement or renovation",
+          [
+            "estimates",
+            "valuer_opinion"
+          ]
+        ],
+        [
+          "Value after improvement or completion",
+          [
+            "completed",
+            "realizable",
+            "replacement"
+          ]
+        ],
+        [
+          "10. Certificate",
+          [
+            "certification"
+          ]
+        ],
+        [
+          "Property photographs and location map",
+          [
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Keep market or adopted unit rates and DLC or guideline rates in distinct columns. Distinguish the house schedule from the composite flat schedule.",
+        "Keep requested improvement or renovation items out of the existing-value estimate when the form calls for exclusion. Show the applicant estimate, valuer opinion and supported after-completion value separately."
+      ],
+      "labels": {
+        "replacement": "Replacement cost",
+        "price_trend": "Market conditions and price trend",
+        "branch": "Area office"
+      },
+      "conditional": {
+        "4. Valuation details for a house": [
+          "Land and Building"
+        ],
+        "4. Valuation details for a flat": [
+          "Flat"
+        ]
+      }
+    },
+    {
+      "id": "lic-pvr-one",
+      "title": "Valuation Report by Panel Valuer for Home Loan",
+      "routes": [
+        {
+          "requester": "LIC PVR ONE",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [
+            "PVR ONE"
+          ],
+          "parent": "LIC Housing Finance Limited"
+        }
+      ],
+      "sections": [
+        [
+          "A. General",
+          [
+            "branch",
+            "dates",
+            "applicant",
+            "owner",
+            "purpose",
+            "sources",
+            "address_doc",
+            "address_site"
+          ]
+        ],
+        [
+          "B. Land",
+          [
+            "ownership",
+            "permitted_use",
+            "actual_use",
+            "access",
+            "boundaries",
+            "dimensions",
+            "areas",
+            "land_work",
+            "govt_work"
+          ]
+        ],
+        [
+          "C. Building details",
+          [
+            "approvals",
+            "structure",
+            "floors",
+            "condition",
+            "stage",
+            "age_life",
+            "deviations"
+          ]
+        ],
+        [
+          "Estimate",
+          [
+            "estimates",
+            "proposed",
+            "valuer_opinion"
+          ]
+        ],
+        [
+          "E. Total value",
+          [
+            "land_value",
+            "building_work",
+            "as_is",
+            "completed",
+            "market",
+            "government"
+          ]
+        ],
+        [
+          "Certificate",
+          [
+            "certification"
+          ]
+        ],
+        [
+          "Property photographs and location map",
+          [
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Retain the separate land direction, boundary and dimension schedule. Distinguish existing value from estimated value after completion and the applicant’s proposal. Select this route only for PVR ONE."
+      ],
+      "labels": {
+        "branch": "Area office",
+        "estimates": "Estimate of work",
+        "as_is": "Value as on date"
+      }
+    },
+    {
+      "id": "hdb-financial",
+      "title": "Valuation Report of HDB Financial Services",
+      "routes": [
+        {
+          "requester": "HDB Financial",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House",
+            "Residential Flat"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "General details",
+          [
+            "purpose",
+            "branch",
+            "applicant",
+            "owner",
+            "contact",
+            "dates",
+            "valuer",
+            "address_doc",
+            "address_site",
+            "coordinates",
+            "identification",
+            "marketability"
+          ]
+        ],
+        [
+          "Document details",
+          [
+            "sources",
+            "approvals",
+            "ownership"
+          ]
+        ],
+        [
+          "Boundaries",
+          [
+            "boundaries",
+            "dimensions"
+          ]
+        ],
+        [
+          "Technical details of the plot",
+          [
+            "permitted_use",
+            "actual_use",
+            "areas",
+            "land_work",
+            "agreement_value",
+            "land_value",
+            "rate_reason"
+          ]
+        ],
+        [
+          "Technical details of construction or unit",
+          [
+            "structure",
+            "floors",
+            "age_life",
+            "stage",
+            "unit_work",
+            "building_work",
+            "deviations",
+            "construction",
+            "depreciation"
+          ]
+        ],
+        [
+          "11. Summary",
+          [
+            "market",
+            "realizable",
+            "distress",
+            "insurance",
+            "government",
+            "demolition",
+            "field_remarks"
+          ]
+        ],
+        [
+          "Property photographs and location map",
+          [
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Identify which ownership, commencement, occupancy, completion, regularization or share documents were provided. Carry unresolved identity or boundary checks to the reviewer.",
+        "Keep adopted plot rate, agreement value, construction or unit working, depreciation, fair market, realizable, distress, insurable and guideline amounts individually traceable."
+      ],
+      "labels": {
+        "insurance": "Insurable value",
+        "government": "Guideline value"
+      }
+    },
+    {
+      "id": "indusind-lap",
+      "title": "Valuation Report for LAP – IndusInd Bank Ltd",
+      "routes": [
+        {
+          "requester": "Indusind Bank",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House",
+            "Residential Flat"
+          ],
+          "programs": [
+            "LAP",
+            "Loan Against Property"
+          ],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "1. General details",
+          [
+            "branch",
+            "purpose",
+            "occupancy",
+            "dates",
+            "valuer"
+          ]
+        ],
+        [
+          "2. Customer details",
+          [
+            "applicant",
+            "request",
+            "owner",
+            "contact"
+          ]
+        ],
+        [
+          "3. Property details",
+          [
+            "address_doc",
+            "address_site",
+            "landmark",
+            "coordinates"
+          ]
+        ],
+        [
+          "4. Document and approval details",
+          [
+            "sources",
+            "approvals",
+            "permitted_use",
+            "actual_use"
+          ]
+        ],
+        [
+          "5. Physical details",
+          [
+            "boundaries",
+            "identification",
+            "areas",
+            "locality",
+            "distance_branch",
+            "utilities",
+            "structure",
+            "floors",
+            "interior",
+            "exterior",
+            "age_life"
+          ]
+        ],
+        [
+          "6. Occupancy details",
+          [
+            "ownership",
+            "occupancy",
+            "rent",
+            "stage"
+          ]
+        ],
+        [
+          "7. Specific comments on property",
+          [
+            "field_remarks"
+          ]
+        ],
+        [
+          "8A. Valuation of land and building",
+          [
+            "deviations",
+            "land_work",
+            "land_value",
+            "building_work",
+            "construction",
+            "depreciation",
+            "net_construction",
+            "market"
+          ]
+        ],
+        [
+          "8B. Valuation of flat or shop",
+          [
+            "areas",
+            "unit_work",
+            "amenities",
+            "depreciation",
+            "market"
+          ]
+        ],
+        [
+          "Specific details of deviation at site",
+          [
+            "deviations",
+            "fsi"
+          ]
+        ],
+        [
+          "Declaration and exhibits",
+          [
+            "certification",
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Compare plan, observed area and percentage of deviation on the same basis. Record approved and actual use separately.",
+        "For land and building, reconcile land and the depreciated approved-area construction estimate. For a unit, reconcile the unit, terrace and amenities contributions only when applicable. Use one supported FMV."
+      ],
+      "labels": {
+        "request": "Application number",
+        "market": "Fair market value of the property"
+      },
+      "conditional": {
+        "8A. Valuation of land and building": [
+          "Land",
+          "Land and Building"
+        ],
+        "8B. Valuation of flat or shop": [
+          "Flat"
+        ]
+      }
+    },
+    {
+      "id": "chola-lap",
+      "title": "Valuation Report – Cholamandalam Investment and Finance Company Ltd – LAP",
+      "routes": [
+        {
+          "requester": "Cholamandalam Investment & Finance Company Ltd - LAP",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [
+            "LAP",
+            "Loan Against Property"
+          ],
+          "parent": "Cholamandalam Investment & Finance Company Ltd"
+        }
+      ],
+      "sections": [
+        [
+          "Customer and sourcing details",
+          [
+            "applicant",
+            "request",
+            "contact",
+            "branch"
+          ]
+        ],
+        [
+          "Property details",
+          [
+            "address_site",
+            "landmark",
+            "locality",
+            "age_life",
+            "occupancy",
+            "coordinates"
+          ]
+        ],
+        [
+          "Boundaries details",
+          [
+            "boundaries"
+          ]
+        ],
+        [
+          "Valuation and deviations",
+          [
+            "areas",
+            "land_work",
+            "building_work",
+            "market",
+            "government",
+            "distress",
+            "deviations"
+          ]
+        ],
+        [
+          "Documents submitted",
+          [
+            "sources",
+            "document_quality"
+          ]
+        ],
+        [
+          "Reference details",
+          [
+            "references"
+          ]
+        ],
+        [
+          "Discrepancies, electricity and risk of demolition",
+          [
+            "risk_checks",
+            "electricity",
+            "utilities",
+            "demolition"
+          ]
+        ],
+        [
+          "Site verification and security recommendation",
+          [
+            "identification",
+            "letter_match",
+            "other_ownership",
+            "document_quality",
+            "cooperation",
+            "access",
+            "approvals",
+            "ownership",
+            "security_opinion",
+            "certification"
+          ]
+        ],
+        [
+          "Photographs and location map",
+          [
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "The LAP form asks for a minimum of two references. Preserve missing reference slots for review. Record discrepancies, electricity and demolition observations independently. The security recommendation and attestation belong to the valuer."
+      ],
+      "labels": {
+        "references": "Reference details (minimum two)",
+        "market": "Total value of the property",
+        "government": "Government guideline value"
+      },
+      "minimum_rows": {
+        "references": 2
+      },
+      "sources": "Generated Word"
+    },
+    {
+      "id": "chola-sme",
+      "title": "Valuation Report for Cholamandalam Investment & Finance Company Limited",
+      "routes": [
+        {
+          "requester": "Cholamandalam Investment & Finance Company Ltd - SME",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House",
+            "Residential Flat"
+          ],
+          "programs": [
+            "SME"
+          ],
+          "parent": "Cholamandalam Investment & Finance Company Ltd"
+        }
+      ],
+      "sections": [
+        [
+          "Basic property information",
+          [
+            "request",
+            "branch",
+            "applicant",
+            "owner",
+            "dates",
+            "contact"
+          ]
+        ],
+        [
+          "Property details",
+          [
+            "asset",
+            "address_doc",
+            "address_site",
+            "permitted_use",
+            "actual_use",
+            "coordinates",
+            "boundaries",
+            "identification"
+          ]
+        ],
+        [
+          "Surrounding and locality details",
+          [
+            "locality",
+            "access",
+            "landmark",
+            "marketability"
+          ]
+        ],
+        [
+          "Floor coverage and deviations",
+          [
+            "floors",
+            "areas",
+            "deviations"
+          ]
+        ],
+        [
+          "Description of constructed area and rates",
+          [
+            "land_work",
+            "building_work",
+            "unit_work",
+            "stage",
+            "rate_reason",
+            "as_is",
+            "completed"
+          ]
+        ],
+        [
+          "Floorwise details of usage of property",
+          [
+            "rent_rows"
+          ]
+        ],
+        [
+          "Photographs of property and location",
+          [
+            "field_remarks",
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Show built-up, permissible, adopted, excess area and excess percentage on a common basis. Retain floorwise usage, units and tenancy, and distinguish stage from recommended construction value."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "idbi",
+      "title": "Valuation Report",
+      "routes": [
+        {
+          "requester": "IDBI Bank",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House",
+            "House",
+            "Residential Flat"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "Customer details",
+          [
+            "branch",
+            "applicant",
+            "request",
+            "owner"
+          ]
+        ],
+        [
+          "Property details",
+          [
+            "asset",
+            "address_doc",
+            "address_site",
+            "coordinates"
+          ]
+        ],
+        [
+          "Document details",
+          [
+            "sources",
+            "approvals"
+          ]
+        ],
+        [
+          "Physical details",
+          [
+            "boundaries",
+            "identification",
+            "floors"
+          ]
+        ],
+        [
+          "Tenure and occupancy details",
+          [
+            "ownership",
+            "tenure_status",
+            "occupancy"
+          ]
+        ],
+        [
+          "Stage of construction and violations",
+          [
+            "stage",
+            "plan_stage",
+            "deviations"
+          ]
+        ],
+        [
+          "Area details of the property",
+          [
+            "areas"
+          ]
+        ],
+        [
+          "Valuation at fair market value",
+          [
+            "land_work",
+            "building_work",
+            "unit_work",
+            "market"
+          ]
+        ],
+        [
+          "Valuation as per government approved rate",
+          [
+            "govt_work",
+            "government"
+          ]
+        ],
+        [
+          "Realizable and distress values",
+          [
+            "realizable",
+            "distress"
+          ]
+        ],
+        [
+          "Assumptions and remarks",
+          [
+            "limitations",
+            "field_remarks",
+            "valuer"
+          ]
+        ],
+        [
+          "Enclosures",
+          [
+            "location_check",
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Maintain separate fair-market and government schedules, including the printed area unit on each line. Reconcile land and applicable building or unit components before the corresponding total. Include the enclosure and geo-stamped photo references actually supplied."
+      ],
+      "labels": {
+        "areas": "Site and built-up or saleable area",
+        "exhibits": "Documents and photographs with geo-stamping and date"
+      },
+      "sources": "Generated Word and PDF"
+    },
+    {
+      "id": "aditya-birla-housing",
+      "title": "Valuation Report for Aditya Birla Housing Finance Ltd",
+      "routes": [
+        {
+          "requester": "Aditya Birla Housing Finance",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House",
+            "Residential Flat"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "Basic details",
+          [
+            "branch",
+            "case_type",
+            "applicant",
+            "contact",
+            "address_doc",
+            "address_site",
+            "prior_visit"
+          ]
+        ],
+        [
+          "Surrounding and locality details",
+          [
+            "locality",
+            "landmark",
+            "access"
+          ]
+        ],
+        [
+          "Property details",
+          [
+            "occupancy",
+            "identification",
+            "boundaries",
+            "structure",
+            "floors",
+            "age_life",
+            "condition",
+            "stage"
+          ]
+        ],
+        [
+          "Sanction plan approval and other documents details",
+          [
+            "sources",
+            "approvals",
+            "permitted_use",
+            "deviations"
+          ]
+        ],
+        [
+          "Valuation",
+          [
+            "areas",
+            "land_work",
+            "building_work",
+            "unit_work",
+            "rate_reason",
+            "as_is",
+            "field_remarks"
+          ]
+        ],
+        [
+          "Declaration, photographs and location",
+          [
+            "certification",
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Record physical and documented approaches separately where they differ. Carry prior valuation, internal inspection, sanction plan, deviation and stage findings through to the reviewer."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "yes-bank",
+      "title": "Valuation Report",
+      "routes": [
+        {
+          "requester": "YES BANK",
+          "branch": "C-scheme",
+          "properties": [
+            "Row House",
+            "Residential Flat"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "Basic details",
+          [
+            "branch",
+            "case_type",
+            "applicant",
+            "asset",
+            "address_doc",
+            "address_site",
+            "prior_visit"
+          ]
+        ],
+        [
+          "Surrounding and locality details",
+          [
+            "permitted_use",
+            "locality",
+            "access",
+            "landmark"
+          ]
+        ],
+        [
+          "Property details",
+          [
+            "identification",
+            "occupancy",
+            "structure",
+            "floors",
+            "areas",
+            "condition",
+            "age_life",
+            "stage"
+          ]
+        ],
+        [
+          "Approvals and deviations",
+          [
+            "sources",
+            "approvals",
+            "deviations"
+          ]
+        ],
+        [
+          "24. Valuation",
+          [
+            "land_work",
+            "building_work",
+            "unit_work",
+            "rate_reason",
+            "market",
+            "distress",
+            "insurance"
+          ]
+        ],
+        [
+          "Declaration, photographs and map",
+          [
+            "field_remarks",
+            "certification",
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Keep super built-up area distinct from carpet and built-up area. Treat a distress or forced-sale percentage, including the 70% printed in the sampled flat, as a case-specific input requiring a named market-value base and supporting authority."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "religare",
+      "title": "Property Valuation Report",
+      "routes": [
+        {
+          "requester": "Religare",
+          "branch": "C-scheme",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "Case and branch",
+          [
+            "request",
+            "branch",
+            "distance_branch",
+            "address_request",
+            "address_doc",
+            "address_site"
+          ]
+        ],
+        [
+          "1. General property details",
+          [
+            "asset",
+            "permitted_use",
+            "actual_use",
+            "locality",
+            "utilities",
+            "access",
+            "landmark"
+          ]
+        ],
+        [
+          "2. Land perspective details",
+          [
+            "ownership",
+            "sources",
+            "boundaries",
+            "dimensions",
+            "areas",
+            "land_work"
+          ]
+        ],
+        [
+          "3. Building perspective details",
+          [
+            "structure",
+            "floors",
+            "approvals",
+            "deviations",
+            "stage",
+            "age_life"
+          ]
+        ],
+        [
+          "Valuation",
+          [
+            "building_work",
+            "market",
+            "realizable",
+            "distress",
+            "insurance"
+          ]
+        ],
+        [
+          "5. Critical remarks on the property and valuation",
+          [
+            "limitations",
+            "field_remarks",
+            "recommendation"
+          ]
+        ],
+        [
+          "Property location map and photographs",
+          [
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Preserve all three address versions and identify boundary mismatches. Keep stated realizable, distress and insurance outputs separate. A percentage displayed in a specimen needs support for the current case."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "standard-chartered",
+      "title": "Standard Chartered Bank Property Valuation",
+      "routes": [
+        {
+          "requester": "Standard Chartered Bank",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "I. General and identification details",
+          [
+            "purpose",
+            "request",
+            "valuer",
+            "applicant",
+            "owner",
+            "dates",
+            "sources",
+            "address_doc",
+            "address_site",
+            "boundaries",
+            "dimensions"
+          ]
+        ],
+        [
+          "II. Details of structure and specifications",
+          [
+            "structure",
+            "age_life",
+            "stage",
+            "interior",
+            "exterior",
+            "condition"
+          ]
+        ],
+        [
+          "III. Details for the property under reference",
+          [
+            "areas",
+            "permitted_use",
+            "actual_use",
+            "approvals",
+            "deviations",
+            "demolition"
+          ]
+        ],
+        [
+          "Rates and property evidence",
+          [
+            "comparables",
+            "rate_reason"
+          ]
+        ],
+        [
+          "V. Conclusion and valuation of the property",
+          [
+            "land_work",
+            "building_work",
+            "market",
+            "replacement",
+            "insurance",
+            "forced"
+          ]
+        ],
+        [
+          "VI. Marketability",
+          [
+            "marketability",
+            "price_trend",
+            "climate",
+            "risk_checks"
+          ]
+        ],
+        [
+          "Declaration and property photographs",
+          [
+            "certification",
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Keep replacement, insurance and forced-sale outputs separately justified. Preserve the climate-risk and marketability observations and the valuer’s declaration for review."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "repco",
+      "title": "Common Valuation Format for Individual Properties",
+      "routes": [
+        {
+          "requester": "Repco Home Finance Limited",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "Engagement and title deed details",
+          [
+            "branch",
+            "purpose",
+            "dates",
+            "distance_branch",
+            "sources",
+            "owner",
+            "ownership",
+            "approvals"
+          ]
+        ],
+        [
+          "Description and location",
+          [
+            "asset",
+            "address_doc",
+            "address_site",
+            "landmark",
+            "locality",
+            "jurisdiction"
+          ]
+        ],
+        [
+          "Boundaries and dimensions",
+          [
+            "boundaries",
+            "dimensions",
+            "areas"
+          ]
+        ],
+        [
+          "Land and improvement valuation",
+          [
+            "land_work",
+            "govt_work",
+            "building_work",
+            "construction",
+            "depreciation",
+            "replacement"
+          ]
+        ],
+        [
+          "Valuation as on date",
+          [
+            "as_is",
+            "market",
+            "government",
+            "realizable",
+            "distress"
+          ]
+        ],
+        [
+          "Declaration and enclosures",
+          [
+            "limitations",
+            "certification",
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Distinguish present and proposed ownership and shares when stated. Reconcile the as-on-date amount with land, building and depreciation. Carry the distinct guideline, realizable and distress outputs."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "gic-existing-property",
+      "title": "Valuation and Inspection Report by Panel Valuer for Loan Against Existing Property",
+      "routes": [
+        {
+          "requester": "GIC HOUSING FINANCE LIMITED",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [
+            "Loan Against Existing Property",
+            "Property Purchase Loan"
+          ],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "Area office or service centre",
+          [
+            "branch",
+            "request",
+            "dates",
+            "applicant",
+            "valuer"
+          ]
+        ],
+        [
+          "1. Property details",
+          [
+            "sources",
+            "owner",
+            "address_doc",
+            "address_site",
+            "identification",
+            "landmark",
+            "boundaries"
+          ]
+        ],
+        [
+          "2. Planning approval",
+          [
+            "approvals",
+            "deviations"
+          ]
+        ],
+        [
+          "3. Building details",
+          [
+            "marketability",
+            "age_life",
+            "dimensions",
+            "fsi",
+            "structure",
+            "condition",
+            "amenities"
+          ]
+        ],
+        [
+          "4. Valuation details",
+          [
+            "land_work",
+            "building_work",
+            "unit_work",
+            "govt_work",
+            "market",
+            "government",
+            "realizable",
+            "agreement_value"
+          ]
+        ],
+        [
+          "5. Certificate",
+          [
+            "certification"
+          ]
+        ],
+        [
+          "Property photographs and location map",
+          [
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Record approval availability and minor or major deviations separately. Keep market, agreement, guideline and realizable figures distinct. Treat GIC VLR program labels as separate routing candidates."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "icici",
+      "title": "Valuation Report",
+      "routes": [
+        {
+          "requester": "ICICI Bank",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House",
+            "Land"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "1. Customer details",
+          [
+            "applicant",
+            "request",
+            "case_type",
+            "branch"
+          ]
+        ],
+        [
+          "2. Property details",
+          [
+            "owner",
+            "address_doc",
+            "address_site",
+            "identification",
+            "landmark"
+          ]
+        ],
+        [
+          "3. Document details",
+          [
+            "sources",
+            "approvals",
+            "permitted_use"
+          ]
+        ],
+        [
+          "4. Physical details",
+          [
+            "boundaries",
+            "actual_use",
+            "locality",
+            "structure",
+            "floors",
+            "stage"
+          ]
+        ],
+        [
+          "Area details and valuation",
+          [
+            "areas",
+            "land_work",
+            "building_work",
+            "rate_reason",
+            "as_is",
+            "distress"
+          ]
+        ],
+        [
+          "Remarks and declaration",
+          [
+            "field_remarks",
+            "limitations",
+            "certification"
+          ]
+        ],
+        [
+          "Property photographs and location map",
+          [
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Separate legal and site addresses, deed and observed boundaries, documents for resale or LAP, and permitted versus actual use. A land case uses the supported land working."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "sbi-land-building",
+      "title": "Valuation Report in Respect of Land / Site and Building",
+      "routes": [
+        {
+          "requester": "The State Bank of India",
+          "branch": "Jaipur",
+          "properties": [
+            "Land",
+            "Row House"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "I. General",
+          [
+            "purpose",
+            "dates",
+            "applicant",
+            "owner",
+            "ownership",
+            "sources",
+            "address_doc",
+            "address_site",
+            "identification",
+            "boundaries",
+            "dimensions",
+            "areas"
+          ]
+        ],
+        [
+          "II. Characteristics of the site",
+          [
+            "permitted_use",
+            "actual_use",
+            "locality",
+            "access",
+            "utilities",
+            "landmark"
+          ]
+        ],
+        [
+          "Land and guideline rates",
+          [
+            "comparables",
+            "rate_reason",
+            "land_work",
+            "govt_work",
+            "land_value"
+          ]
+        ],
+        [
+          "Building and other improvements",
+          [
+            "structure",
+            "floors",
+            "stage",
+            "age_life",
+            "condition",
+            "building_work",
+            "construction",
+            "depreciation",
+            "net_construction"
+          ]
+        ],
+        [
+          "Summary and opinion of value",
+          [
+            "market",
+            "realizable",
+            "distress",
+            "marketability",
+            "limitations"
+          ]
+        ],
+        [
+          "Declaration cum undertaking",
+          [
+            "certification"
+          ]
+        ],
+        [
+          "Property photographs and location map",
+          [
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Keep site and improvement shares traceable. A Land property can use this combined printed form with justified inapplicable improvement rows. Validate the separate fair market, realizable and distress outputs and retain the declaration for the valuer."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "shivalik-manibhavnam",
+      "title": "Valuation Report Format for Manibhavnam",
+      "routes": [
+        {
+          "requester": "Shivalik Small Finance Bank",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "A. General details",
+          [
+            "branch",
+            "case_type",
+            "applicant",
+            "owner",
+            "address_doc",
+            "address_site",
+            "dates"
+          ]
+        ],
+        [
+          "Location and access",
+          [
+            "landmark",
+            "access",
+            "jurisdiction",
+            "locality"
+          ]
+        ],
+        [
+          "C. Property details",
+          [
+            "structure",
+            "floors",
+            "age_life",
+            "boundaries",
+            "dimensions"
+          ]
+        ],
+        [
+          "D. Structural details",
+          [
+            "condition",
+            "stage",
+            "exterior"
+          ]
+        ],
+        [
+          "E. Interiors",
+          [
+            "interior",
+            "amenities"
+          ]
+        ],
+        [
+          "F. Plan approval details",
+          [
+            "sources",
+            "approvals"
+          ]
+        ],
+        [
+          "G. Deviation details",
+          [
+            "areas",
+            "deviations"
+          ]
+        ],
+        [
+          "I. Fair market value",
+          [
+            "land_work",
+            "building_work",
+            "depreciation",
+            "as_is",
+            "completed",
+            "market",
+            "realizable",
+            "government"
+          ]
+        ],
+        [
+          "Floorwise details of usage and rental value",
+          [
+            "rent_rows"
+          ]
+        ],
+        [
+          "Photographs and location",
+          [
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "The queue requester was Shivalik Small Finance Bank and the report title named Manibhavnam. Resolve the engagement-to-form mapping before using this form. Preserve case-specific as-on-date and after-completion calculations."
+      ],
+      "labels": {},
+      "confirmation": "The printed form names Manibhavnam and the queue names Shivalik Small Finance Bank."
+    },
+    {
+      "id": "umeed",
+      "title": "Property Valuation Report",
+      "routes": [
+        {
+          "requester": "Umeed Housing Finance",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "General and surrounding locality details",
+          [
+            "branch",
+            "request",
+            "applicant",
+            "dates",
+            "address_doc",
+            "address_site",
+            "locality",
+            "access",
+            "landmark"
+          ]
+        ],
+        [
+          "Property details",
+          [
+            "identification",
+            "ownership",
+            "permitted_use",
+            "actual_use",
+            "occupancy",
+            "boundaries",
+            "dimensions"
+          ]
+        ],
+        [
+          "Structural and interior details",
+          [
+            "structure",
+            "floors",
+            "interior",
+            "age_life",
+            "condition"
+          ]
+        ],
+        [
+          "Plan approval and deviations",
+          [
+            "sources",
+            "approvals",
+            "areas",
+            "deviations"
+          ]
+        ],
+        [
+          "Self-construction details",
+          [
+            "stage",
+            "estimates",
+            "as_is",
+            "completed"
+          ]
+        ],
+        [
+          "Floorwise usage and rental particulars",
+          [
+            "rent_rows"
+          ]
+        ],
+        [
+          "NDMA parameters",
+          [
+            "risk_checks"
+          ]
+        ],
+        [
+          "Valuation",
+          [
+            "land_work",
+            "building_work",
+            "rate_reason",
+            "depreciation",
+            "govt_work",
+            "government",
+            "market",
+            "realizable",
+            "distress"
+          ]
+        ],
+        [
+          "Property photographs and map",
+          [
+            "field_remarks",
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Retain floorwise use, self-construction progress and separate approval and deviation questions. Record disaster-risk answers from the packet or leave the specific observation pending."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "vastu",
+      "title": "Valuation Report",
+      "routes": [
+        {
+          "requester": "Vastu Finance",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "Assignment and surrounding locality",
+          [
+            "branch",
+            "dates",
+            "applicant",
+            "address_doc",
+            "address_site",
+            "locality",
+            "access"
+          ]
+        ],
+        [
+          "Property and plan details",
+          [
+            "identification",
+            "boundaries",
+            "approvals",
+            "occupancy",
+            "fsi",
+            "deviations"
+          ]
+        ],
+        [
+          "Construction, completion and risk",
+          [
+            "structure",
+            "floors",
+            "stage",
+            "age_life",
+            "demolition",
+            "risk_checks"
+          ]
+        ],
+        [
+          "Occupancy and rental details",
+          [
+            "rent_rows"
+          ]
+        ],
+        [
+          "Valuation",
+          [
+            "areas",
+            "land_work",
+            "building_work",
+            "agreement_value",
+            "market",
+            "government",
+            "forced"
+          ]
+        ],
+        [
+          "Property photographs",
+          [
+            "marketability",
+            "field_remarks",
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Show market and government rates on their own basis. Keep completion, residual life, disaster-risk observations, marketability and forced-sale working separately evidenced."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "canfin",
+      "title": "Valuation of Property (Land and Building)",
+      "routes": [
+        {
+          "requester": "CANFIN HOME FINANCE",
+          "branch": "JAIPUR",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "I. General",
+          [
+            "branch",
+            "purpose",
+            "dates",
+            "applicant",
+            "owner",
+            "sources",
+            "address_doc",
+            "address_site"
+          ]
+        ],
+        [
+          "II. Description of property",
+          [
+            "boundaries",
+            "dimensions",
+            "areas",
+            "locality",
+            "access",
+            "permitted_use"
+          ]
+        ],
+        [
+          "III. Procedure of valuation",
+          [
+            "method",
+            "comparables",
+            "rate_reason",
+            "land_work",
+            "land_value"
+          ]
+        ],
+        [
+          "11. Building valuation",
+          [
+            "structure",
+            "floors",
+            "stage",
+            "age_life",
+            "building_work",
+            "depreciation",
+            "replacement",
+            "market"
+          ]
+        ],
+        [
+          "Part E. Flat under construction",
+          [
+            "unit_work",
+            "stage",
+            "completed"
+          ]
+        ],
+        [
+          "Certificate on genuineness of rate",
+          [
+            "certification"
+          ]
+        ],
+        [
+          "Photographs and location",
+          [
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Explain the prevailing rate evidence and separate depreciation and replacement working. Use Part E only when the actual assignment concerns a flat under construction. The printed rate certificate requires valuer review."
+      ],
+      "labels": {},
+      "conditional": {
+        "Part E. Flat under construction": [
+          "Flat"
+        ]
+      }
+    },
+    {
+      "id": "lic-pvr-four",
+      "title": "Valuation Report by Panel Valuer for Home Loan",
+      "routes": [
+        {
+          "requester": "LIC PVR FOUR",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [
+            "PVR FOUR"
+          ],
+          "parent": "LIC Housing Finance Limited"
+        }
+      ],
+      "sections": [
+        [
+          "A. General",
+          [
+            "branch",
+            "request",
+            "dates",
+            "applicant",
+            "owner",
+            "sources",
+            "purpose",
+            "address_doc",
+            "address_site"
+          ]
+        ],
+        [
+          "Land description, directions, boundaries and dimensions",
+          [
+            "permitted_use",
+            "boundaries",
+            "dimensions",
+            "areas",
+            "land_work",
+            "govt_work"
+          ]
+        ],
+        [
+          "D. Building details",
+          [
+            "approvals",
+            "structure",
+            "floors",
+            "age_life",
+            "condition",
+            "stage"
+          ]
+        ],
+        [
+          "E. Value of construction",
+          [
+            "building_work",
+            "construction",
+            "estimates",
+            "proposed"
+          ]
+        ],
+        [
+          "Market and guideline value",
+          [
+            "market",
+            "government",
+            "field_remarks"
+          ]
+        ],
+        [
+          "Certificate and property photographs",
+          [
+            "certification",
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Use the PVR FOUR form identity. Preserve the directional schedule, plinth-area construction assessment, estimate, and separate market and guideline figures."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "canara",
+      "title": "Annexure A – Valuation of Property by Land and Building Method",
+      "routes": [
+        {
+          "requester": "CANARA BANK",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "I. General",
+          [
+            "branch",
+            "purpose",
+            "dates",
+            "applicant",
+            "owner",
+            "sources",
+            "address_doc",
+            "address_site"
+          ]
+        ],
+        [
+          "II. Description of property",
+          [
+            "boundaries",
+            "dimensions",
+            "areas",
+            "locality",
+            "access",
+            "rent"
+          ]
+        ],
+        [
+          "III. Procedure of valuation",
+          [
+            "method",
+            "fsi",
+            "comparables",
+            "govt_work",
+            "rate_reason",
+            "land_work",
+            "land_value"
+          ]
+        ],
+        [
+          "9. Valuation of building",
+          [
+            "structure",
+            "floors",
+            "areas",
+            "building_work",
+            "age_life",
+            "depreciation",
+            "net_construction"
+          ]
+        ],
+        [
+          "Summary of values",
+          [
+            "market",
+            "government",
+            "realizable",
+            "distress",
+            "forced"
+          ]
+        ],
+        [
+          "Declaration and photographs",
+          [
+            "certification",
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Retain the Annexure A land and building method, plinth and FSI evidence, and treatment of depreciation. Determine which disposal bases apply from the engagement."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "home-first-lt",
+      "title": "Valuation Report",
+      "routes": [
+        {
+          "requester": "Home First Finance Company",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "1. L&T assignment details",
+          [
+            "request",
+            "branch",
+            "dates",
+            "case_type"
+          ]
+        ],
+        [
+          "2. General details",
+          [
+            "applicant",
+            "owner",
+            "address_doc",
+            "address_site",
+            "contact"
+          ]
+        ],
+        [
+          "3. Document details",
+          [
+            "sources",
+            "approvals"
+          ]
+        ],
+        [
+          "4. Locality details",
+          [
+            "locality",
+            "access",
+            "landmark"
+          ]
+        ],
+        [
+          "5. Property details",
+          [
+            "boundaries",
+            "dimensions",
+            "areas",
+            "actual_use",
+            "occupancy"
+          ]
+        ],
+        [
+          "6. Structural details",
+          [
+            "structure",
+            "floors",
+            "stage",
+            "age_life"
+          ]
+        ],
+        [
+          "7. Violations",
+          [
+            "deviations",
+            "risk_checks"
+          ]
+        ],
+        [
+          "8. Valuation",
+          [
+            "land_work",
+            "building_work",
+            "government",
+            "as_is",
+            "market"
+          ]
+        ],
+        [
+          "9. Observations and remarks",
+          [
+            "field_remarks",
+            "limitations"
+          ]
+        ],
+        [
+          "10. Additional information and exhibits",
+          [
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "The assignment section explicitly names L&T. Require current engagement evidence to use this mapping. Preserve the separate violations and observations sections."
+      ],
+      "labels": {},
+      "confirmation": "The Home First queue example contained an L&T assignment heading."
+    },
+    {
+      "id": "capital-india",
+      "title": "Property Valuation Report",
+      "routes": [
+        {
+          "requester": "CAPITAL INDIA HOME LOANS LIMITED",
+          "branch": "Jaipur",
+          "properties": [
+            "Residential Flat"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "Assignment and surrounding locality details",
+          [
+            "branch",
+            "dates",
+            "applicant",
+            "address_doc",
+            "address_site",
+            "locality",
+            "access"
+          ]
+        ],
+        [
+          "Property details",
+          [
+            "ownership",
+            "occupancy",
+            "structure",
+            "floors",
+            "stage",
+            "areas"
+          ]
+        ],
+        [
+          "Sanctioned plan and boundaries",
+          [
+            "sources",
+            "approvals",
+            "boundaries",
+            "deviations"
+          ]
+        ],
+        [
+          "NMDA parameters (as printed)",
+          [
+            "risk_checks"
+          ]
+        ],
+        [
+          "Valuation of subject property",
+          [
+            "unit_work",
+            "rate_reason",
+            "market",
+            "forced",
+            "insurance"
+          ]
+        ],
+        [
+          "Remarks and photographs",
+          [
+            "field_remarks",
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Preserve the printed risk heading and record the actual supported responses. Reconcile the adopted unit basis and independent forced-sale and insurance values."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "equitas",
+      "title": "Technical Scrutiny Report",
+      "routes": [
+        {
+          "requester": "Equitas Small Finance Bank Ltd",
+          "branch": "JAIPUR",
+          "properties": [
+            "Residential Flat"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "Loan application details",
+          [
+            "request",
+            "applicant",
+            "branch",
+            "dates",
+            "address_request",
+            "address_doc",
+            "address_site"
+          ]
+        ],
+        [
+          "Nearest ESFB branch and identification",
+          [
+            "distance_branch",
+            "identification",
+            "coordinates"
+          ]
+        ],
+        [
+          "Boundaries as per plan, documents and site",
+          [
+            "boundaries",
+            "dimensions"
+          ]
+        ],
+        [
+          "General and municipal details",
+          [
+            "jurisdiction",
+            "ownership",
+            "permitted_use",
+            "actual_use",
+            "approvals"
+          ]
+        ],
+        [
+          "Details of construction and development",
+          [
+            "structure",
+            "floors",
+            "stage",
+            "areas",
+            "deviations",
+            "fsi"
+          ]
+        ],
+        [
+          "Agreement and valuation details",
+          [
+            "agreement_value",
+            "unit_work",
+            "rate_reason",
+            "market"
+          ]
+        ],
+        [
+          "NDMA parameters and declaration",
+          [
+            "risk_checks",
+            "certification"
+          ]
+        ],
+        [
+          "Property photographs",
+          [
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Reconcile the deed or layout with site boundaries and coordinates. Record plinth area, FSI and stage separately from the area adopted for the unit."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "pnb-resale",
+      "title": "Valuation Report for Resale / BT / HL",
+      "routes": [
+        {
+          "requester": "Punjab National Bank",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [
+            "Resale",
+            "BT",
+            "HL",
+            "Resale / BT / HL"
+          ],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "Basic details",
+          [
+            "branch",
+            "case_type",
+            "dates",
+            "applicant",
+            "owner",
+            "address_doc",
+            "address_site"
+          ]
+        ],
+        [
+          "Surrounding and locality details",
+          [
+            "locality",
+            "access",
+            "landmark"
+          ]
+        ],
+        [
+          "Property details",
+          [
+            "identification",
+            "occupancy",
+            "structure",
+            "floors",
+            "areas",
+            "stage",
+            "age_life"
+          ]
+        ],
+        [
+          "Sanction plan and other documents",
+          [
+            "sources",
+            "approvals",
+            "deviations"
+          ]
+        ],
+        [
+          "Valuation",
+          [
+            "land_work",
+            "building_work",
+            "rate_reason",
+            "market",
+            "field_remarks"
+          ]
+        ],
+        [
+          "Boundaries and property photographs",
+          [
+            "boundaries",
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Verify the loan purpose against the Resale / BT / HL printed form. Preserve boundary and approval discrepancies in the handoff."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "axis-sme-non-agri",
+      "title": "Valuation Report for Non-Agricultural Property",
+      "routes": [
+        {
+          "requester": "Axis Bank SME",
+          "branch": "Hawa Sadak",
+          "properties": [
+            "Residential Flat"
+          ],
+          "programs": [
+            "SME"
+          ],
+          "parent": "AXIS Bank"
+        }
+      ],
+      "sections": [
+        [
+          "Identification and engagement",
+          [
+            "branch",
+            "request",
+            "applicant",
+            "owner",
+            "dates",
+            "address_doc",
+            "address_site",
+            "coordinates"
+          ]
+        ],
+        [
+          "Non-agricultural property details",
+          [
+            "permitted_use",
+            "actual_use",
+            "sources",
+            "approvals",
+            "boundaries"
+          ]
+        ],
+        [
+          "Area and construction",
+          [
+            "areas",
+            "structure",
+            "floors",
+            "age_life",
+            "depreciation"
+          ]
+        ],
+        [
+          "Valuation",
+          [
+            "unit_work",
+            "govt_work",
+            "rate_reason",
+            "government",
+            "market",
+            "realizable",
+            "forced",
+            "insurance"
+          ]
+        ],
+        [
+          "Property photographs",
+          [
+            "field_remarks",
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "This Hawa Sadak SME example used a non-agricultural form. Keep carpet and built-up bases, depreciation, guideline, realizable, forced-sale and insurable values distinguishable."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "dcb",
+      "title": "Valuation Report",
+      "routes": [
+        {
+          "requester": "DCB",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "I. General and property details",
+          [
+            "branch",
+            "dates",
+            "applicant",
+            "owner",
+            "address_doc",
+            "address_site",
+            "coordinates",
+            "boundaries"
+          ]
+        ],
+        [
+          "II. Details of structure and specifications",
+          [
+            "structure",
+            "floors",
+            "areas",
+            "condition"
+          ]
+        ],
+        [
+          "Approvals and deviations",
+          [
+            "sources",
+            "approvals",
+            "deviations",
+            "demolition"
+          ]
+        ],
+        [
+          "Valuation",
+          [
+            "land_work",
+            "building_work",
+            "rate_reason",
+            "market",
+            "realizable",
+            "forced",
+            "insurance"
+          ]
+        ],
+        [
+          "Marketability and declaration",
+          [
+            "marketability",
+            "certification"
+          ]
+        ],
+        [
+          "Property photographs",
+          [
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Reconcile carpet, built-up and saleable area where applicable. Carry separately evidenced forced-sale, realizable and insurance amounts and the marketability conclusion."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "gic-vlr-five",
+      "title": "Valuation / Inspection Report by Panel Valuer for Home Loan – Loan Against Existing Property",
+      "routes": [
+        {
+          "requester": "GIC VLR FIVE",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [
+            "VLR FIVE"
+          ],
+          "parent": "GIC Housing Finance Limited"
+        }
+      ],
+      "sections": [
+        [
+          "Area office and engagement",
+          [
+            "branch",
+            "applicant",
+            "dates",
+            "purpose"
+          ]
+        ],
+        [
+          "1. Property details",
+          [
+            "owner",
+            "sources",
+            "address_doc",
+            "address_site",
+            "identification",
+            "boundaries"
+          ]
+        ],
+        [
+          "2. Planning approval",
+          [
+            "approvals",
+            "deviations"
+          ]
+        ],
+        [
+          "3. Building details",
+          [
+            "structure",
+            "age_life",
+            "marketability",
+            "areas"
+          ]
+        ],
+        [
+          "4. Valuation details",
+          [
+            "land_work",
+            "building_work",
+            "govt_work",
+            "market",
+            "government"
+          ]
+        ],
+        [
+          "5. Certificate",
+          [
+            "certification"
+          ]
+        ],
+        [
+          "Property photographs",
+          [
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Preserve the distinct VLR FIVE program and home-loan / existing-property heading. Separate market and guideline working and retain area and approval evidence."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "nanital-a",
+      "title": "Format A – Valuation Report in Respect of Land / Site and Building",
+      "routes": [
+        {
+          "requester": "NANITAL BANK",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "I. General",
+          [
+            "purpose",
+            "dates",
+            "applicant",
+            "owner",
+            "sources",
+            "address_doc",
+            "address_site",
+            "boundaries",
+            "dimensions"
+          ]
+        ],
+        [
+          "II. Characteristics of the site",
+          [
+            "locality",
+            "access",
+            "permitted_use",
+            "utilities",
+            "land_work",
+            "govt_work",
+            "rate_reason"
+          ]
+        ],
+        [
+          "Technical details and building",
+          [
+            "structure",
+            "floors",
+            "areas",
+            "age_life",
+            "building_work"
+          ]
+        ],
+        [
+          "Opinion and valuation",
+          [
+            "market",
+            "realizable",
+            "distress"
+          ]
+        ],
+        [
+          "Enclosures and property photographs",
+          [
+            "field_remarks",
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Preserve the source requester spelling NANITAL BANK and Format A. Keep the separate guideline rate, residual life and market, realizable and distress outputs."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "idfc-first",
+      "title": "Technical Appraisal Report for IDFC FIRST Bank",
+      "routes": [
+        {
+          "requester": "IDFC First Bank Ltd",
+          "branch": "Jaipur",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "Basic details",
+          [
+            "branch",
+            "request",
+            "applicant",
+            "dates",
+            "address_doc",
+            "address_site",
+            "coordinates"
+          ]
+        ],
+        [
+          "Surrounding and locality details",
+          [
+            "locality",
+            "access",
+            "landmark"
+          ]
+        ],
+        [
+          "Property and construction",
+          [
+            "boundaries",
+            "identification",
+            "structure",
+            "floors",
+            "areas",
+            "stage",
+            "demolition"
+          ]
+        ],
+        [
+          "Valuation",
+          [
+            "land_work",
+            "building_work",
+            "rate_reason",
+            "market",
+            "forced",
+            "insurance"
+          ]
+        ],
+        [
+          "Declaration and photographs",
+          [
+            "field_remarks",
+            "certification",
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Treat IDFC First Bank Ltd and IDFC SME as distinct routing labels. Record fair market value, forced-sale basis and insurance separately."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "kifs",
+      "title": "Property Valuation Report",
+      "routes": [
+        {
+          "requester": "KIFS",
+          "branch": "JAIPUR",
+          "properties": [
+            "Residential Flat"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "Assignment and location",
+          [
+            "branch",
+            "dates",
+            "applicant",
+            "address_doc",
+            "address_site",
+            "coordinates",
+            "locality"
+          ]
+        ],
+        [
+          "Property identification and construction",
+          [
+            "identification",
+            "boundaries",
+            "structure",
+            "areas",
+            "stage",
+            "demolition"
+          ]
+        ],
+        [
+          "Valuation of the unit",
+          [
+            "unit_work",
+            "govt_work",
+            "rate_reason",
+            "market",
+            "government",
+            "distress",
+            "insurance"
+          ]
+        ],
+        [
+          "Property photographs",
+          [
+            "field_remarks",
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Reconcile carpet and built-up areas. Distinguish guideline, distress-sale and insurable amounts from fair market value."
+      ],
+      "labels": {}
+    },
+    {
+      "id": "sidbi",
+      "title": "Valuation Report",
+      "routes": [
+        {
+          "requester": "SIDBI",
+          "branch": "C-scheme",
+          "properties": [
+            "Row House"
+          ],
+          "programs": [],
+          "parent": ""
+        }
+      ],
+      "sections": [
+        [
+          "Engagement and property details",
+          [
+            "branch",
+            "applicant",
+            "owner",
+            "dates",
+            "sources",
+            "address_doc",
+            "address_site"
+          ]
+        ],
+        [
+          "Physical details",
+          [
+            "identification",
+            "boundaries",
+            "dimensions",
+            "areas",
+            "structure",
+            "floors"
+          ]
+        ],
+        [
+          "Valuation",
+          [
+            "land_work",
+            "building_work",
+            "rate_reason",
+            "market",
+            "distress"
+          ]
+        ],
+        [
+          "Marketability and declaration",
+          [
+            "marketability",
+            "field_remarks",
+            "certification"
+          ]
+        ],
+        [
+          "Property photographs",
+          [
+            "exhibits"
+          ]
+        ]
+      ],
+      "guidance": [
+        "Verify area basis, including printed built-up and saleable rows where applicable. Explain the evidence for marketability and distress value."
+      ],
+      "labels": {}
+    }
+  ]
+}

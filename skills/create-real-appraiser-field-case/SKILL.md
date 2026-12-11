@@ -1,0 +1,14 @@
+---
+name: create-real-appraiser-field-case
+description: Create a portable property inspection Case Document from an engagement packet, or check a physical verification copy for the Documents Received handoff. Capture the evidence an offline report maker needs for lender-specific valuation.
+---
+
+# Prepare a field Case Document
+
+Create a new copy of the [field Case Document](assets/case-document.md) for intake. When a field visit is already complete, preserve the supplied copy and return the evidence register and corrections separately.
+
+1. Identify the engagement reference, property and owner as stated. Record the requester exactly as instructed, branch, program, loan purpose, intended asset, requested report family, form title and issue date if supplied. Keep the applicant, owner, field engineer and report maker distinct. Match duplicate requests by reference and asset. Record the office assignment, visit date, effective valuation date and evidence of any recorded handoff status.
+2. Attach and index the evidence. Record document title, date, source and page. Distinguish a document on the intake list from one available for inspection. Transcribe the legal description, area and boundaries with their original units. Identify which parcel, unit, floor or structure each entry concerns. Prepare separate columns for inspection results.
+3. Tailor the visit to the engagement. Use the field checklist for the selected family below. When the valuation skill is present, its offline form plan gives the lender-specific prompts. For example, a Chola LAP handoff can capture local references, electricity and site-document discrepancies. HDFC asks about occupation, fixtures, sanctioned plans and common areas. If an item was inaccessible, record who observed what, the reason and the affected section.
+4. At the site record address, approach, landmark, identification, approved and observed use, tenure as stated, occupancy, person met, boundaries and dimensions by direction, utilities, inspection limits and dated photos. For a parcel, record document and measured land area and setbacks. For land with buildings, identify the area, use, permission, age, condition, completion and construction type for each floor or component. For a unit, capture floor, carpet, built-up and saleable area and any evidenced loading or common rights.
+5. Before handoff, reconcile case and exhibit identifiers, directional measurements, units, sanction or deviations and photo captions. Identify each outstanding item and its effect. Preserve broker input, market observations, extracts and requester instructions included in the copy with dates and locators. The office adopts rates and valuations. Record the source for **Documents Received** when present. A missing status label can be recorded alongside a documented completed visit. Return the portable Case Document, evidence and handoff notes. [Offline valuation skill](../prepare-real-appraiser-valuation/SKILL.md)

@@ -1,0 +1,244 @@
+{
+  "request": "Request reference and application number",
+  "branch": "Requester, branch and program",
+  "purpose": "Purpose and intended use of the valuation",
+  "dates": "Inspection, effective valuation and report dates",
+  "applicant": "Applicant or borrower",
+  "owner": "Document holder and owner as stated",
+  "contact": "Person contacted or met and relationship",
+  "valuer": "Valuer, field engineer and reviewer roles",
+  "case_type": "Type of loan or case",
+  "prior_visit": "Prior valuation or inspection of this property",
+  "asset": "Property type and description",
+  "address_doc": "Property address and identifiers as per document",
+  "address_site": "Address at site, unit and PIN code",
+  "address_request": "Address as instructed by the requester",
+  "ownership": "Ownership interest, co-owners and tenure",
+  "encumbrance": "Restrictions, encumbrances and title queries reported",
+  "jurisdiction": "Ward, local body, jurisdiction and authority",
+  "coordinates": "Latitude and longitude",
+  "landmark": "Landmark and proximity to civic amenities",
+  "distance_branch": "Distance from the branch",
+  "identification": "How the property was identified and demarcated",
+  "access": "Physical and documented access, road width and condition",
+  "locality": "Surrounding use, development, habitation and class of locality",
+  "utilities": "Water, electricity, drainage and connections",
+  "permitted_use": "Land use as approved or zoned",
+  "actual_use": "Use observed at the site",
+  "occupancy": "Possession, occupancy and occupants",
+  "rent": "Tenancy, rental evidence and letting potential",
+  "amenities": "Amenities, common facilities and parking",
+  "structure": "Building structure, floors, wings and composition",
+  "condition": "Construction quality, maintenance and condition",
+  "interior": "Interior finishes, fittings and services",
+  "exterior": "Exterior construction, finish and defects",
+  "stage": "Construction stage, completion and balance work",
+  "age_life": "Age and estimated residual life",
+  "fsi": "Permissible and actual floor space index or coverage",
+  "demolition": "Deviation and demolition risk observations",
+  "marketability": "Marketability and supporting factors",
+  "price_trend": "Local market trend and supporting evidence",
+  "climate": "Climate risk and supporting observations",
+  "limitations": "Assumptions, limitations and exceptions",
+  "field_remarks": "Special remarks from physical verification",
+  "method": "Adopted valuation method and rationale",
+  "rate_reason": "Adopted rates and basis for recommendation",
+  "area_reason": "Adopted area, exclusions and basis for adoption",
+  "agreement_value": "Agreement or transaction value",
+  "market": "Fair market value",
+  "completed": "Value after completion",
+  "as_is": "Value as on the valuation date",
+  "land_value": "Adopted land value",
+  "construction": "Construction value before depreciation",
+  "depreciation": "Depreciation amount and basis",
+  "net_construction": "Construction value after depreciation",
+  "government": "Government guideline or DLC value",
+  "replacement": "Replacement or reconstruction cost",
+  "insurance": "Insurable value",
+  "realizable": "Realizable value",
+  "forced": "Forced-sale value",
+  "distress": "Distress value",
+  "proposed": "Proposed value or estimate",
+  "valuer_opinion": "Valuer opinion on the applicant’s estimate",
+  "realizable_words": "Realizable value in words",
+  "forced_words": "Forced-sale value in words",
+  "market_words": "Market value in words",
+  "recommendation": "Conclusion and remarks for the valuer",
+  "risk_checks": "Requester risk and discrepancy questions",
+  "certification": "Certificate or declaration for the authorized valuer",
+  "sources": {
+    "label": "Documents produced and verified",
+    "columns": [
+      "Document and date",
+      "Available evidence",
+      "Verification or exception"
+    ]
+  },
+  "approvals": {
+    "label": "Plan, permission and completion records",
+    "columns": [
+      "Approval or certificate",
+      "Authority and reference",
+      "Date",
+      "Verification or gap"
+    ]
+  },
+  "boundaries": {
+    "label": "Directional boundaries",
+    "columns": [
+      "Direction",
+      "As per document",
+      "As per plan if supplied",
+      "As verified on site"
+    ]
+  },
+  "dimensions": {
+    "label": "Dimensions and setbacks",
+    "columns": [
+      "Direction or side",
+      "Document or approved",
+      "Measured",
+      "Unit",
+      "Difference"
+    ]
+  },
+  "areas": {
+    "label": "Area statement",
+    "columns": [
+      "Component and area basis",
+      "Documented",
+      "Approved",
+      "Measured",
+      "Adopted",
+      "Unit"
+    ]
+  },
+  "floors": {
+    "label": "Floorwise construction and use",
+    "columns": [
+      "Floor or component",
+      "Permitted area",
+      "Actual area",
+      "Unit",
+      "Use and occupancy",
+      "Stage and age"
+    ]
+  },
+  "rent_rows": {
+    "label": "Floorwise usage and rental value",
+    "columns": [
+      "Floor",
+      "Use and units",
+      "Occupancy",
+      "Tenancy particulars",
+      "Rental evidence"
+    ]
+  },
+  "deviations": {
+    "label": "Area and use deviations",
+    "columns": [
+      "Item",
+      "Approved",
+      "Observed",
+      "Difference and unit",
+      "Effect on valuation"
+    ]
+  },
+  "land_work": {
+    "label": "Land valuation",
+    "columns": [
+      "Area and basis",
+      "Unit",
+      "Adopted rate and denominator",
+      "Amount",
+      "Working reference"
+    ]
+  },
+  "building_work": {
+    "label": "Floorwise construction valuation",
+    "columns": [
+      "Floor or component",
+      "Adopted area and unit",
+      "Rate",
+      "At completion",
+      "As on date",
+      "Depreciation"
+    ]
+  },
+  "unit_work": {
+    "label": "Flat or shop valuation",
+    "columns": [
+      "Carpet / built-up / saleable",
+      "Area and unit",
+      "Loading basis if used",
+      "Matching rate",
+      "Amount"
+    ]
+  },
+  "govt_work": {
+    "label": "Government or guideline valuation",
+    "columns": [
+      "Component",
+      "Applicable area and unit",
+      "Guideline rate and date",
+      "Amount"
+    ]
+  },
+  "comparables": {
+    "label": "Comparable rate evidence",
+    "columns": [
+      "Comparable and date",
+      "Use and location",
+      "Area and rate basis",
+      "Adjustments",
+      "Evidence"
+    ]
+  },
+  "references": {
+    "label": "Local enquiry and reference details",
+    "columns": [
+      "Reference",
+      "Source or role",
+      "Rate or enquiry result",
+      "Date and basis"
+    ]
+  },
+  "estimates": {
+    "label": "Construction or improvement estimate",
+    "columns": [
+      "Item",
+      "Applicant estimate",
+      "Valuer assessment",
+      "Eligibility or exception"
+    ]
+  },
+  "exhibits": {
+    "label": "Photographs, site plan and location map",
+    "columns": [
+      "Exhibit",
+      "Description",
+      "File, page or image reference"
+    ]
+  },
+  "contact_identity": "Identity document seen at site, person met and stated relationship",
+  "vacancy": "Vacancy, occupancy evidence and date of observation",
+  "tax_maintenance": "Property taxation and maintenance evidence",
+  "unit_count": "Number of floors, wings and units on each floor",
+  "composition": "Internal composition of the unit or building",
+  "frame": "Beam and column structure, wall and roof construction",
+  "common_condition": "Maintenance of common areas, reception and staircase",
+  "finish_quality": "Quality of fixtures, fittings and internal finishes",
+  "plan_ref": "Approving authority, sanctioned plan number and date",
+  "permission_ref": "Construction permission number, date and status",
+  "plan_conformity": "Comparison of construction to sanctioned plan",
+  "alleged_encroachment": "Site identification, encroachment and surrounding development",
+  "letter_match": "Whether submitted document particulars match the actual property",
+  "other_ownership": "Other documents corroborating ownership as stated",
+  "cooperation": "Cooperation and inspection access recorded at the visit",
+  "electricity": "Electricity connection and supporting reference if supplied",
+  "document_quality": "Legibility, originals or copies and stamp or execution evidence",
+  "security_opinion": "Security recommendation reserved for the reviewing valuer",
+  "location_check": "Coordinates, geo-stamping and date on supplied photographs",
+  "tenure_status": "Status and basis of tenure and occupancy",
+  "plan_stage": "Completion or occupation certificate and stage verification"
+}
