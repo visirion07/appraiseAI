@@ -1,1 +1,8 @@
+node_modules/
+static/app/
+.local/
+.DS_Store
 .env
+.env.*
+!.env.example
+test-results/

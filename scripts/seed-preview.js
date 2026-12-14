@@ -1,0 +1,35 @@
+import { STAGES } from '../src/model.js';
+import { makeService } from '../src/service.js';
+import { sampleIntake } from '../ui/example-request.js';
+import { exampleInspection, exampleSetup } from './example.js';
+
+export async function seedPreview(site) {
+  const scope = (id) => ({ accountId: id, projectId: '20' });
+  const service = (id) => makeService(site.api(id), site.store);
+  await service('admin').configure(scope('admin'), {
+    revision: 0,
+    config: {
+      ...exampleSetup,
+      unit: 'sq ft',
+      types: ['Independent house', 'Apartment', 'Vacant land'],
+      workType: '10',
+      correctionType: '11',
+      mapping: Object.fromEntries(STAGES.map((s, i) => [s, String(i + 1)])),
+    },
+  });
+  const issueId = site.createIssue(sampleIntake.address).id;
+  await service('office').enroll(scope('office'), { issueId, intake: sampleIntake });
+  async function command(actor, action, args) {
+    const svc = service(actor),
+      ctx = scope(actor),
+      record = (await svc.detail(ctx, { issueId })).record;
+    await svc.change(ctx, { issueId, revision: record.revision, command: action, args });
+  }
+  await command('office', 'assign', { accountId: 'field' });
+  await command('field', 'start', {});
+  await command('field', 'checkData', {
+    form: exampleInspection({ intake: sampleIntake }, false),
+    evidence: site.sampleEvidence(issueId, false),
+  });
+  return issueId;
+}

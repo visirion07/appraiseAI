@@ -1,0 +1,279 @@
+export const STAGES = [
+  'New request',
+  'Assigned',
+  'Data collection',
+  'Report review',
+  'Report approved',
+  'Report rejected',
+  'Submitted',
+  'Closed',
+];
+export const CURRENT_STAGES = STAGES.filter(
+  (s) => !['Report approved', 'Report rejected'].includes(s),
+);
+export const PROPERTY_TYPES = [
+  'Independent house',
+  'Apartment',
+  'Vacant land',
+  'Commercial property',
+  'Industrial property',
+  'Agricultural land',
+  'Under construction',
+];
+export const UNITS = ['sq ft', 'sq m', 'sq yd'];
+export const PHOTOS = [
+  'Front elevation',
+  'Approach road',
+  'Entrance',
+  'Living room',
+  'Bedroom',
+  'Kitchen',
+  'Bathroom',
+  'Rear elevation',
+  'Terrace / roof',
+  'Boundary / measurement',
+];
+export const REPORT_CHECKS = [
+  'Case and requester details match',
+  'Evidence and measurements reconciled',
+  'Guidelines and historical findings reviewed',
+  'Conclusions and exhibits reviewed',
+];
+export const FIELD_GROUPS = {
+  'Visit verification': {
+    access: 'Site access',
+    present: 'Person present / relationship',
+    actualAddress: 'Address at site',
+    verified: 'Property identity verified',
+    occupancy: 'Occupancy',
+    limitations: 'Access limitations',
+  },
+  'Property and site': {
+    plotNo: 'Plot / survey number',
+    use: 'Observed use',
+    road: 'Approach road / access',
+    utilities: 'Utilities',
+    north: 'North boundary',
+    south: 'South boundary',
+    east: 'East boundary',
+    west: 'West boundary',
+    siteNotes: 'Site observations',
+  },
+  Measurements: {
+    unit: 'Area unit',
+    plotLength: 'Plot length',
+    plotWidth: 'Plot width',
+    area: 'Observed area',
+    basis: 'Measurement basis',
+    structure: 'Structure',
+    floors: 'Number of floors',
+    year: 'Construction year',
+    condition: 'Condition',
+    carpet: 'Carpet area',
+    approvedArea: 'Sanctioned area',
+    floorSchedule: 'Floor-wise measurements',
+    deviations: 'Measurement explanation',
+  },
+  'Documents and observations': {
+    documents: 'Documents seen or missing',
+    notes: 'Condition and observations',
+    response: 'Explanation or correction response',
+  },
+};
+export const FIELD_OPTIONS = {
+  access: ['Full access', 'Partial access', 'Access denied', 'Owner unavailable'],
+  occupancy: ['Owner occupied', 'Tenant occupied', 'Vacant', 'Mixed'],
+  unit: UNITS,
+  basis: [
+    'Physical measurement',
+    'Documented area',
+    'Owner declared',
+    'Estimated / limited access',
+  ],
+};
+export const INTAKE = {
+  bank: 'Requester / bank',
+  branch: 'Branch or program',
+  reference: 'Request reference',
+  applicant: 'Applicant',
+  owner: 'Property owner',
+  contact: 'Contact',
+  propertyId: 'Property identifier',
+  address: 'Property address',
+  type: 'Property type',
+  purpose: 'Valuation purpose',
+  received: 'Received date',
+  due: 'Due date',
+  source: 'Request source',
+  priority: 'Priority',
+  notes: 'Inspection instructions',
+  historyKey: 'Historical Jira issue key',
+};
+export function requireThat(condition, message) {
+  if (!condition) throw new Error(message);
+}
+export function clean(value, max = 1400) {
+  if (value == null) return '';
+  requireThat(['string', 'number'].includes(typeof value), 'Enter a text or numeric value.');
+  const result = String(value).trim();
+  requireThat(result.length <= max, 'An entry exceeds ' + max + ' characters.');
+  return result;
+}
+export function required(value, label, max) {
+  const result = clean(value, max);
+  requireThat(result, 'Enter ' + label + '.');
+  return result;
+}
+function date(value) {
+  if (!value) return '';
+  const ms = Date.parse(value + 'T00:00:00Z');
+  requireThat(
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+      Number.isFinite(ms) &&
+      new Date(ms).toISOString().slice(0, 10) === value,
+    'Enter a valid calendar date.',
+  );
+  return value;
+}
+export function jiraKey(value) {
+  const key = clean(value, 100).toUpperCase();
+  requireThat(!key || /^[A-Z][A-Z0-9_]*-[1-9]\d*$/.test(key), 'Enter a valid Jira issue key.');
+  return key;
+}
+export function positive(value) {
+  return (
+    ['string', 'number'].includes(typeof value) &&
+    Number.isFinite(Number(value)) &&
+    Number(value) > 0
+  );
+}
+function strings(input, max = 75) {
+  requireThat(Array.isArray(input) && input.length <= max, 'Check the number of selected entries.');
+  return [...new Set(input.map((x) => required(x, 'a selection', 160)))];
+}
+export function normalizeConfig(raw, meta) {
+  const firm = required(raw.firm, 'a firm name', 120);
+  const bank = required(raw.bank, 'a requester profile', 160);
+  requireThat(UNITS.includes(raw.unit), 'Select an area unit.');
+  const workType = String(raw.workType);
+  requireThat(meta.workTypes.includes(workType), 'Select a Jira case work type.');
+  const correctionType = String(raw.correctionType || '');
+  requireThat(
+    !correctionType || meta.subTypes.includes(correctionType),
+    'Select a Jira subtask type.',
+  );
+  const mapping = Object.fromEntries(
+    STAGES.map((stage) => {
+      const compatible = { 'Report approved': 'Submitted', 'Report rejected': 'Report review' };
+      const id = String(raw.mapping?.[stage] || raw.mapping?.[compatible[stage]] || '');
+      requireThat(meta.statusIds.includes(id), 'Select an available status for ' + stage + '.');
+      return [stage, id];
+    }),
+  );
+  const types = strings(raw.types, PROPERTY_TYPES.length);
+  requireThat(
+    types.length && types.every((t) => PROPERTY_TYPES.includes(t)),
+    'Select supported property types.',
+  );
+  const result = { firm, bank, types, unit: raw.unit, workType, correctionType, mapping };
+  for (const name of ['offices', 'fieldTeam', 'reviewers', 'approvers'])
+    result[name] = strings(raw[name] || []);
+  requireThat(result.fieldTeam.length, 'Add at least one field executive.');
+  for (const name of ['sopPage', 'bankPage']) {
+    result[name] = clean(raw[name], 32);
+    requireThat(!result[name] || /^\d+$/.test(result[name]), 'Enter a numeric Confluence page ID.');
+  }
+  result.historyKey = jiraKey(raw.historyKey);
+  return result;
+}
+export function capabilities(config, id, permissions) {
+  const admin = Boolean(id && permissions.admin);
+  return {
+    admin,
+    office: admin || !!config?.offices.includes(id),
+    field: !!config?.fieldTeam.includes(id),
+    review: admin || !!config?.reviewers.includes(id),
+    approve: admin || !!config?.approvers.includes(id),
+  };
+}
+export function inspectionTemplate(type) {
+  const land = ['Vacant land', 'Agricultural land'].includes(type);
+  const fields = [
+    'present',
+    'actualAddress',
+    'plotNo',
+    'road',
+    'north',
+    'south',
+    'east',
+    'west',
+    'notes',
+    'documents',
+    'basis',
+  ];
+  if (!land) fields.push('floorSchedule');
+  const residential = ['Independent house', 'Apartment', 'Under construction'].includes(type);
+  const photos = land
+    ? ['Approach road', 'Boundary / measurement', 'Front elevation']
+    : residential
+      ? [...PHOTOS]
+      : [
+          'Front elevation',
+          'Approach road',
+          'Entrance',
+          'Rear elevation',
+          'Boundary / measurement',
+        ];
+  return { photos, fields, areaKind: land ? 'Plot area' : 'Built-up area' };
+}
+export function normalizeIntake(raw, config) {
+  const intake = Object.fromEntries(Object.entries(INTAKE).map(([k]) => [k, clean(raw[k])]));
+  for (const key of ['bank', 'applicant', 'address', 'propertyId', 'purpose'])
+    required(intake[key], INTAKE[key].toLowerCase());
+  requireThat(config.types.includes(intake.type), 'Select an enabled property type.');
+  intake.historyKey = jiraKey(intake.historyKey || config.historyKey);
+  intake.due = date(intake.due);
+  intake.received = date(intake.received);
+  requireThat(
+    !intake.due || !intake.received || intake.due >= intake.received,
+    'Due date must follow receipt.',
+  );
+  return intake;
+}
+export function openCase(raw, config, issue, actor, time) {
+  const intake = normalizeIntake(raw, config);
+  requireThat(intake.historyKey !== issue.key, 'Select a different historical issue.');
+  const template = inspectionTemplate(intake.type);
+  return {
+    issueId: issue.id,
+    key: issue.key,
+    projectId: issue.projectId,
+    intake,
+    officeOwner: actor,
+    fieldOwner: null,
+    status: STAGES[0],
+    phase: '',
+    brief: {
+      ...template,
+      propertyType: intake.type,
+      unit: config.unit,
+      sopPage: config.sopPage,
+      bankPage: intake.bank.toLowerCase() === config.bank.toLowerCase() ? config.bankPage : '',
+      historyKey: intake.historyKey,
+    },
+    declines: 0,
+    appointment: '',
+    escalated: false,
+    form: { unit: config.unit },
+    evidence: [],
+    submissions: [],
+    checks: null,
+    decisions: {},
+    corrections: [],
+    accepted: 0,
+    reports: [],
+    approval: null,
+    delivery: null,
+    audit: [{ actor, time, event: 'Valuation request opened' }],
+  };
+}

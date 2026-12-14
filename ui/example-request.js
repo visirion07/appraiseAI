@@ -1,0 +1,15 @@
+export const sampleIntake = {
+  bank: 'Meridian Bank',
+  branch: 'Jaipur branch',
+  reference: 'MB-DEMO-024',
+  applicant: 'Ananya Example',
+  owner: 'Ananya Example',
+  contact: 'Fictional contact',
+  propertyId: 'Jaipur / Plot 42',
+  address: '42, Vaishali Nagar, Jaipur',
+  type: 'Independent house',
+  purpose: 'Mortgage valuation',
+  source: 'Email',
+  priority: 'Medium',
+  notes: 'Verify the measurement basis against the previous inspection.',
+};

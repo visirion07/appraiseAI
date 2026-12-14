@@ -1,0 +1,299 @@
+import React, { useEffect, useState } from 'react';
+import { call, exampleSetup, openPath } from 'appraise-host';
+import { PROPERTY_TYPES, STAGES, CURRENT_STAGES, UNITS } from '../src/model.js';
+import { Input, Button, Head, Steps, Notice } from './shared.jsx';
+const steps = [
+  'Firm details',
+  'Jira project',
+  'Workflow',
+  'Knowledge sources',
+  'Inspection templates',
+  'Team permissions',
+  'Test and activate',
+];
+const roles = {
+  offices: 'Office intake',
+  fieldTeam: 'Field executives',
+  reviewers: 'Reviewing officers',
+};
+function mappingFor(type) {
+  const options = type?.statuses || [];
+  return Object.fromEntries(
+    STAGES.map((stage, i) => {
+      const exact = options.find((s) => s.name.toLowerCase() === stage.toLowerCase());
+      const category = i === 0 ? 'new' : i >= 6 ? 'done' : 'indeterminate';
+      return [
+        stage,
+        (exact || options.find((s) => s.statusCategory?.key === category) || options[0])?.id || '',
+      ];
+    }),
+  );
+}
+export function Setup({ ws, run, finish }) {
+  const [step, setStep] = useState(0),
+    [types, setTypes] = useState([]),
+    [query, setQuery] = useState(''),
+    [users, setUsers] = useState([]),
+    [choice, setChoice] = useState('');
+  const [draft, setDraft] = useState(
+    () =>
+      ws.config || {
+        firm: '',
+        unit: 'sq ft',
+        bank: '',
+        types: ['Independent house', 'Apartment'],
+        sopPage: '',
+        bankPage: '',
+        historyKey: '',
+        offices: [],
+        fieldTeam: [],
+        reviewers: [],
+        approvers: [],
+        mapping: {},
+        ...exampleSetup,
+      },
+  );
+  const set = (key, v) => setDraft((d) => ({ ...d, [key]: v }));
+  useEffect(() => {
+    let alive = true;
+    run(async () => {
+      const data = await call('catalog');
+      if (!alive) return;
+      setTypes(data);
+      setDraft((d) => {
+        if (d.workType) return d;
+        const type = data.find((t) => !t.subtask);
+        return {
+          ...d,
+          workType: type?.id || '',
+          correctionType: data.find((t) => t.subtask)?.id || '',
+          mapping: mappingFor(type),
+        };
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const selected = types.find((t) => t.id === draft.workType);
+  const lookup = () =>
+    run(async () => {
+      const result = await call('people', { query });
+      setUsers(result);
+      setChoice(result[0]?.id || '');
+    });
+  const toggle = (key, item) =>
+    set(
+      key,
+      draft[key].includes(item) ? draft[key].filter((x) => x !== item) : [...draft[key], item],
+    );
+  return (
+    <>
+      <Head over={'Project ' + (ws.projectKey || ws.projectId)} title="Set up appraise.ai" />
+      <Steps items={steps} index={step} set={setStep} />
+      <section className="panel">
+        <h2>{steps[step]}</h2>
+        {step === 0 && (
+          <div className="grid">
+            <Input label="Firm name" value={draft.firm} onChange={(v) => set('firm', v)} required />
+            <Input
+              label="Preferred area unit"
+              value={draft.unit}
+              onChange={(v) => set('unit', v)}
+              options={UNITS}
+            />
+          </div>
+        )}
+        {step === 1 && (
+          <>
+            <p>
+              Configure this Jira project, or create a project in Jira and open its appraise.ai
+              page.
+            </p>
+            <Button onClick={() => openPath('/jira/projects')}>Open Jira projects</Button>
+            <div className="grid">
+              <Input
+                label="Valuation work type"
+                value={draft.workType}
+                options={types
+                  .filter((t) => !t.subtask)
+                  .map((t) => ({ value: t.id, label: t.name }))}
+                onChange={(v) => {
+                  set('workType', v);
+                  set('mapping', mappingFor(types.find((t) => t.id === v)));
+                }}
+              />
+              <Input
+                label="Correction subtask type"
+                value={draft.correctionType}
+                options={[
+                  { value: '', label: 'Choose a subtask type' },
+                  ...types.filter((t) => t.subtask).map((t) => ({ value: t.id, label: t.name })),
+                ]}
+                onChange={(v) => set('correctionType', v)}
+              />
+            </div>
+          </>
+        )}
+        {step === 2 && (
+          <>
+            <p>
+              Map each case stage to a status in the selected work type. Multiple stages can share a
+              Jira status.
+            </p>
+            <div className="grid">
+              {CURRENT_STAGES.map((s) => (
+                <Input
+                  key={s}
+                  label={s}
+                  value={draft.mapping[s]}
+                  options={(selected?.statuses || []).map((t) => ({ value: t.id, label: t.name }))}
+                  onChange={(v) => set('mapping', { ...draft.mapping, [s]: v })}
+                />
+              ))}
+            </div>
+          </>
+        )}
+        {step === 3 && (
+          <>
+            <p>
+              Connect Confluence in Atlassian Administration, then enter the page IDs of your
+              approved guidance. A historical Jira issue can be selected for each request.
+            </p>
+            <div className="grid">
+              <Input
+                label="Firm SOP page ID"
+                value={draft.sopPage}
+                onChange={(v) => set('sopPage', v)}
+              />
+              <Input
+                label="Requester guideline page ID"
+                value={draft.bankPage}
+                onChange={(v) => set('bankPage', v)}
+              />
+              <Input
+                label="Default historical Jira issue"
+                value={draft.historyKey}
+                onChange={(v) => set('historyKey', v)}
+              />
+            </div>
+          </>
+        )}
+        {step === 4 && (
+          <>
+            <Input
+              label="Requester profile"
+              value={draft.bank}
+              onChange={(v) => set('bank', v)}
+              required
+            />
+            <fieldset>
+              <legend>Enabled property types</legend>
+              {PROPERTY_TYPES.map((t) => (
+                <label className="check" key={t}>
+                  <input
+                    type="checkbox"
+                    checked={draft.types.includes(t)}
+                    onChange={() => toggle('types', t)}
+                  />
+                  {t}
+                </label>
+              ))}
+            </fieldset>
+          </>
+        )}
+        {step === 5 && (
+          <>
+            <div className="row">
+              <Input label="Find a Jira user" value={query} onChange={setQuery} />
+              <Button onClick={lookup}>Find users</Button>
+            </div>
+            {users.length > 0 && (
+              <Input
+                label="Person to add"
+                value={choice}
+                options={users.map((u) => ({ value: u.id, label: u.name }))}
+                onChange={setChoice}
+              />
+            )}
+            <div className="grid">
+              {Object.entries(roles).map(([key, label]) => (
+                <div className="rolebox" key={key}>
+                  <h3>{label}</h3>
+                  {draft[key].map((id) => (
+                    <div key={id} className="between">
+                      <span>{users.find((u) => u.id === id)?.name || id}</span>
+                      <Button
+                        kind="link"
+                        aria-label={'Remove ' + id + ' from ' + label}
+                        onClick={() => toggle(key, id)}
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  ))}
+                  <div className="actions">
+                    <Button
+                      disabled={!choice || draft[key].includes(choice)}
+                      onClick={() => toggle(key, choice)}
+                    >
+                      Add selected
+                    </Button>
+                    <Button
+                      disabled={draft[key].includes(ws.actor)}
+                      onClick={() => toggle(key, ws.actor)}
+                    >
+                      Add me
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+        {step === 6 && (
+          <>
+            <dl>
+              <dt>Firm and project</dt>
+              <dd>
+                {draft.firm} · {ws.projectKey || ws.projectId}
+              </dd>
+              <dt>Inspection templates</dt>
+              <dd>{draft.types.join(', ')}</dd>
+              <dt>Field executives</dt>
+              <dd>{draft.fieldTeam.length}</dd>
+              <dt>Knowledge sources</dt>
+              <dd>{[draft.sopPage, draft.bankPage, draft.historyKey].filter(Boolean).length}</dd>
+            </dl>
+            <Notice>
+              Activation checks Jira status mappings and reads each configured source as your
+              account.
+            </Notice>
+          </>
+        )}
+        <div className="actions">
+          <Button disabled={!step} onClick={() => setStep(step - 1)}>
+            Back
+          </Button>
+          {step < 6 ? (
+            <Button kind="primary" onClick={() => setStep(step + 1)}>
+              Continue
+            </Button>
+          ) : (
+            <Button
+              kind="primary"
+              onClick={() =>
+                run(async () => {
+                  await call('configure', { revision: ws.configRevision, config: draft });
+                  await finish();
+                })
+              }
+            >
+              Test and activate
+            </Button>
+          )}
+        </div>
+      </section>
+    </>
+  );
+}

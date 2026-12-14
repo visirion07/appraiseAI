@@ -1,0 +1,38 @@
+{
+  "name": "appraise-ai-forge",
+  "version": "0.1.0",
+  "private": true,
+  "overrides": {
+    "prosemirror-view": "1.44.3",
+    "css-what": "8.1.0",
+    "glob": "15.0.3"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "test": "node --test test/*.test.js",
+    "build": "node scripts/build.mjs",
+    "verify": "npm test && npm run build && node scripts/verify-manifest.mjs",
+    "test:browser": "node --test test/browser/*.test.js",
+    "test:cloud": "node --test test/cloud/installation.test.js"
+  },
+  "dependencies": {
+    "@forge/api": "8.6.0",
+    "@forge/bridge": "7.5.0",
+    "@forge/jira-bridge": "1.4.0",
+    "@forge/kvs": "2.1.4",
+    "@forge/resolver": "2.0.2",
+    "pdf-lib": "1.17.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@forge/manifest": "13.10.0",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.0",
+    "prettier": "3.10.2"
+  }
+}
