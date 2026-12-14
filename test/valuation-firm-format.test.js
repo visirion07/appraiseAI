@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { fillFirmDocument, readFormat } from '../src/formats.js';
 import { normalizeReportDocument, reportDocumentText } from '../src/report-document.js';
 import { valuationDraft } from '../src/valuation/draft.js';
+import { routeReport } from '../src/drafting.js';
 import { form, photos, startCase } from './fixtures.js';
 
 const p = (text) => ({ type: 'paragraph', content: text ? [{ type: 'text', text }] : [] });
@@ -13,6 +14,100 @@ const heading = (text) => ({
 });
 const cell = (text) => ({ type: 'tableCell', content: [p(text)] });
 const row = (...cells) => ({ type: 'tableRow', content: cells.map(cell) });
+test('a published date label uses the accepted visit and engagement effective dates independently', () => {
+  const { format } = setup([
+    heading('Engagement dates'),
+    {
+      type: 'table',
+      content: [row('Inspection date', ''), row('Effective valuation date', '')],
+    },
+    p('{{Field visit date}} / {{Effective date}}'),
+  ]);
+  const c = startCase(),
+    r = { submission: 1, version: 1 };
+  c.intake.effectiveDate = '2026-12-11';
+  c.form.visitDate = '2026-12-13';
+  c.submissions = [{ version: 1, form: { visitDate: '2026-12-09' } }];
+  const populated = fillFirmDocument(format, c, r);
+  assert.match(reportDocumentText(populated), /2026-12-09 \/ 2026-12-11/);
+  assert.equal(populated.content[1].content[0].content[1].content[0].content[0].text, '2026-12-09');
+  assert.equal(populated.content[1].content[1].content[1].content[0].content[0].text, '2026-12-11');
+  delete c.submissions[0].form.visitDate;
+  delete c.intake.effectiveDate;
+  const gaps = reportDocumentText(fillFirmDocument(format, c, r));
+  assert.match(gaps, /Pending officer input \(Field visit date\)/);
+  assert.match(gaps, /Pending officer input \(Effective date\)/);
+  assert.doesNotMatch(gaps, /2026-12-13/);
+});
+test('firm questions and observations cannot supply an official date when the date is present or missing', () => {
+  const { format } = setup([
+    heading('Dates'),
+    { type: 'table', content: [row('Inspection date', ''), row('Effective valuation date', '')] },
+    p('Field visit {{Field visit date}} · effective {{Effective date}}'),
+    p('Recorded {{inspection.visitDate}} · {{case.effectiveDate}}'),
+    p('Firm answers {{visit_note}} · {{formatAnswers.effective_date}}'),
+  ]);
+  const c = startCase(),
+    r = { version: 1, submission: 1, time: '2026-12-14' };
+  c.reportFormat = format;
+  c.caseFormat = {
+    fields: [
+      { key: 'visit_note', label: 'Inspection date' },
+      { key: 'effective_date', label: 'Effective date' },
+    ],
+  };
+  c.intake.effectiveDate = '2026-12-11';
+  c.form.visitDate = '2026-12-12';
+  c.submissions = [
+    {
+      version: 1,
+      actor: 'field',
+      time: '2026-12-14',
+      evidence: [],
+      form: {
+        ...form,
+        visitDate: '2026-12-09',
+        handoff: {
+          formatAnswers: {
+            visit_note: 'Ask the inspector about access',
+            effective_date: 'Ask the branch about instructions',
+          },
+          observations: [
+            'Field visit date',
+            'Effective valuation date',
+            'inspection.visitDate',
+            'case.effectiveDate',
+          ].map((item) => ({ item, observed: 'An unverified statement' })),
+        },
+      },
+    },
+  ];
+  const read = () => routeReport(c, r);
+  const pair = (doc) => doc.content[1].content.map((r) => r.content[1].content[0].content[0].text);
+  const supplied = read();
+  assert.deepEqual(pair(supplied), ['2026-12-09', '2026-12-11']);
+  assert.match(reportDocumentText(supplied), /Field visit 2026-12-09 · effective 2026-12-11/);
+  assert.match(reportDocumentText(supplied), /Recorded 2026-12-09 · 2026-12-11/);
+  const notes = 'Firm answers Ask the inspector about access · Ask the branch about instructions';
+  assert.ok(reportDocumentText(supplied).includes(notes));
+  delete c.intake.effectiveDate;
+  delete c.submissions[0].form.visitDate;
+  const absent = read();
+  assert.deepEqual(pair(absent), [
+    'Pending officer input (Inspection date)',
+    'Pending officer input (Effective valuation date)',
+  ]);
+  const text = reportDocumentText(absent);
+  assert.match(
+    text,
+    /Field visit Pending officer input \(Field visit date\) · effective Pending officer input \(Effective date\)/,
+  );
+  assert.match(
+    text,
+    /Recorded Pending officer input \(inspection.visitDate\) · Pending officer input \(case.effectiveDate\)/,
+  );
+  assert.ok(text.includes(notes));
+});
 function setup(content) {
   const format = readFormat(
     {

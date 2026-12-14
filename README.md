@@ -11,7 +11,9 @@ The Jira work item holds one property inspection, one accepted case document and
 | Submitted | The office can retrieve the filed PDF and record delivery. |
 | Closed | The case retains its accepted inspection, report and delivery receipt. |
 
-The private **Appraise AI Demo** project is the development workspace. Earlier releases exercised officer review on VAL-4 and archived reporting on VAL-2. Their historical results are recorded in [MILESTONES.md](MILESTONES.md). [Open the Forge workspace](https://one-atlas-fjtu.atlassian.net/jira/software/projects/VAL/apps/27484213-a3e7-4186-aac2-54d8b586a32f/8fd966dd-ecf3-4bc6-a167-35e2be2d8e0b)
+Open **VAL-7 → Appraisal case → Report** in the private development project to try the officer’s working document. On this fictional case, Rovo read the two Juniper formats, the executive supplied the required roof-access observation, and the officer saved edits to a heading and a table cell. The issue is in **Report review**. [Open VAL-7](https://one-atlas-fjtu.atlassian.net/browse/VAL-7) · [Firm’s field format](https://one-atlas-fjtu.atlassian.net/wiki/spaces/AADK/pages/4030478) · [Firm’s report format](https://one-atlas-fjtu.atlassian.net/wiki/spaces/AADK/pages/4194305) · [Open the Forge workspace](https://one-atlas-fjtu.atlassian.net/jira/software/projects/VAL/apps/27484213-a3e7-4186-aac2-54d8b586a32f/8fd966dd-ecf3-4bc6-a167-35e2be2d8e0b)
+
+Open **VAL-8 → Appraisal case → Case document** to try the field stage. It is in **Data collection** with eleven fictional exhibits and one outstanding required answer. In **6 Documents and observations**, fill in **Roof access** and choose **Check data**. A pass makes **Submit** available. Submitting advances this practice case to officer review. [Open VAL-8](https://one-atlas-fjtu.atlassian.net/browse/VAL-8)
 
 ## Run on a laptop
 
@@ -84,7 +86,7 @@ Use headings for the officer’s section order, ordinary rich text for firm word
 | --- | --- |
 | `{{case.applicant}}`, `{{property}}`, `{{case.reference}}` | Engagement particulars from intake. |
 | `{{inspection.area}} {{inspection.unit}}`, `{{measurement basis}}` | Recorded site measurement and its basis. |
-| `{{Roof access}}` | The answer to the matching field question. |
+| `{{Roof access}}`, `{{formatAnswers.question_key}}` | The answer to a firm question. Its exact key also works when the label matches an official date. |
 | `{{section}}` | Rovo’s evidence-based prose under the current heading. |
 | `{{table.areas}}`, `{{indications}}`, `{{working}}` | Component areas, supported rate indications and conclusions or outstanding officer decisions. |
 | `{{exhibits}}`, `{{photos}}`, `{{format_source}}` | Evidence register, eligible inspection photos and the format source with its pinned version. |

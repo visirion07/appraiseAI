@@ -67,7 +67,8 @@ function templateData(c, r, source) {
     }
   }
   const sourceFields = [...(c.caseFormat?.fields || []), ...(c.casePreparation?.questions || [])];
-  for (const [key, value] of Object.entries(inspection?.form.handoff?.formatAnswers || {})) {
+  const fieldAnswers = inspection?.form?.handoff?.formatAnswers || {};
+  for (const [key, value] of Object.entries(fieldAnswers)) {
     put(key, value);
     const field = sourceFields.find((f) => f.key === key);
     if (field) put(field.label, value);
@@ -136,7 +137,26 @@ function templateData(c, r, source) {
     },
     ['office handoff'],
   );
-  return { values, tables, photos: photographBlocks(source.exhibits || []) };
+  // Reserve dates after ingesting arbitrary question and observation labels. A missing
+  // official date must also erase any matching annotation from the scalar/table lookup.
+  for (const [date, labels] of [
+    [
+      inspection?.form?.visitDate,
+      ['visitDate', 'inspection.visitDate', 'Field visit date', 'Inspection date'],
+    ],
+    [
+      c.intake.effectiveDate,
+      ['effectiveDate', 'case.effectiveDate', 'Effective valuation date', 'Effective date'],
+    ],
+  ]) {
+    for (const label of labels) {
+      const key = keyOf(label);
+      values.delete(key);
+      tables.delete(key);
+      put(label, date);
+    }
+  }
+  return { values, tables, fieldAnswers, photos: photographBlocks(source.exhibits || []) };
 }
 
 // Confluence can divide one placeholder into several differently marked text runs.
@@ -191,7 +211,7 @@ function fillInline(content, lookup) {
 }
 
 export function fillFirmDocument(format, c, r, agentSections = {}, source = {}) {
-  const { values, tables, photos } = templateData(c, r, source);
+  const { values, tables, fieldAnswers, photos } = templateData(c, r, source);
   const formatLink =
     safeReportLink(format.href) && format.title && format.version
       ? {
@@ -215,6 +235,13 @@ export function fillFirmDocument(format, c, r, agentSections = {}, source = {}) 
       ? t.rows
       : [t.columns.map((_, i) => (i === 0 ? t.reason || 'Pending supporting evidence' : ''))];
   function expandScalar(raw, dataRow) {
+    const firmAnswer = raw.match(/^formatAnswers\.(.+)$/i);
+    if (firmAnswer) {
+      const key = firmAnswer[1];
+      return Object.hasOwn(fieldAnswers, key) && fieldAnswers[key]
+        ? fieldAnswers[key]
+        : pending(raw);
+    }
     if (['format_source', 'template_source'].includes(keyOf(raw)) && formatLink) {
       formatSourcePlaced = true;
       return [formatLink];

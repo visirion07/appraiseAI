@@ -55,6 +55,16 @@ export function PhotoPreview({ file }) {
     </details>
   );
 }
+function DateInput({ onChange, ...props }) {
+  const control = React.useRef(null);
+  React.useLayoutEffect(() => {
+    // Embedded pickers may set the tracked DOM value and emit only a native change.
+    const node = control.current;
+    node.addEventListener('change', onChange);
+    return () => node.removeEventListener('change', onChange);
+  }, [onChange]);
+  return <input {...props} type="date" ref={control} onInput={onChange} />;
+}
 export function Input({
   label,
   value,
@@ -69,10 +79,11 @@ export function Input({
   ...rest
 }) {
   const id = React.useId();
+  const changeValue = (event) => onChange(event.currentTarget.value);
   const props = {
     id,
     value: value ?? '',
-    onChange: (e) => onChange(e.target.value),
+    onChange: changeValue,
     required,
     disabled,
     'aria-describedby': help ? id + '-hint' : undefined,
@@ -97,6 +108,8 @@ export function Input({
         </select>
       ) : multiline ? (
         <textarea rows={3} {...props} />
+      ) : type === 'date' ? (
+        <DateInput {...props} />
       ) : (
         <input type={type} {...props} />
       )}

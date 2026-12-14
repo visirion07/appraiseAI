@@ -94,3 +94,109 @@ test(
     assert.doesNotMatch(await template.text(), /Ananya Example \(verified\)/);
   },
 );
+
+test(
+  'native date inputs survive intake, the checked inspection, and the officer report',
+  { timeout: 90000 },
+  async (t) => {
+    const { page, url } = await isolatedPreview(t, 'firm', { width: 1200, height: 900 });
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    async function go(name) {
+      await button(name).click();
+      await page.locator('.content[aria-busy="false"]').waitFor();
+    }
+    await page.goto(url + '/?workspace=1&as=office');
+    await go('Create valuation');
+    await go('Use fictional request');
+    await page.getByLabel('Branch / area office').fill('Format pipeline demo');
+    await page.getByLabel('Effective valuation date').fill('2026-12-11');
+    const enrolled = page.waitForRequest((req) => req.url().endsWith('/rpc/enroll'));
+    await go('Create Jira work item');
+    const payload = (await enrolled).postDataJSON();
+    assert.equal(
+      payload.intake.effectiveDate,
+      '2026-12-11',
+      'Intake sends the selected effective date',
+    );
+    await go('Assign inspection');
+    const scope = '/?issue=' + payload.issueId;
+    await page.goto(url + scope + '&as=field');
+    await go('Case document');
+    await go('Accept and start inspection');
+    await go('Load fictional inspection');
+    await go('Check data');
+    await go('Complete fictional inspection');
+    await go('2 Visit verification');
+    await page.getByLabel('Field visit date').fill('2026-12-09');
+    await go('6 Documents and observations');
+    await page.getByLabel('Roof access', { exact: false }).fill('The internal stair was open.');
+    const saved = page.waitForRequest(
+      (req) => req.url().endsWith('/rpc/change') && req.postDataJSON().command === 'saveField',
+    );
+    await go('Save draft');
+    assert.equal(
+      (await saved).postDataJSON().args.form.visitDate,
+      '2026-12-09',
+      'The saved field form sends its recorded visit date',
+    );
+    await page.reload();
+    await go('Case document');
+    await go('2 Visit verification');
+    assert.equal(await page.getByLabel('Field visit date').inputValue(), '2026-12-09');
+    await go('Check data');
+    await go('Submit');
+    await page.goto(url + scope + '&as=office');
+    const doc = page.getByRole('textbox', { name: 'Report working document' });
+    await doc.getByRole('heading', { name: 'Juniper engagement particulars' }).waitFor();
+    assert.match(
+      await doc.getByRole('row').filter({ hasText: 'Inspection date' }).first().innerText(),
+      /2026-12-09/,
+    );
+    const response = await page.request.post(url + '/rpc/detail', {
+      headers: { 'X-Preview-Actor': 'office' },
+      data: { issueId: payload.issueId },
+    });
+    const { data } = await response.json();
+    assert.equal(data.record.data.intake.effectiveDate, '2026-12-11');
+    assert.equal(data.record.data.submissions[0].form.visitDate, '2026-12-09');
+  },
+);
+
+for (const pickerEvent of ['input', 'change'])
+  test(
+    'native date entry survives focus loss and save with a single ' + pickerEvent + ' event',
+    { timeout: 90000 },
+    async (t) => {
+      const { page, url } = await isolatedPreview(t, true, { width: 1200, height: 900 });
+      await page.goto(url + '/?workspace=1&as=office');
+      await page.getByRole('button', { name: 'Create valuation', exact: true }).click();
+      await page.getByRole('button', { name: 'Use fictional request', exact: true }).click();
+      const date = page.getByLabel('Effective valuation date');
+      // A host date picker can update the control directly and notify listeners with a single native event.
+      async function enterFromPicker(control, value) {
+        await control.focus();
+        await control.evaluate(
+          (node, { date, event }) => {
+            node.value = date;
+            node.dispatchEvent(new Event(event, { bubbles: true }));
+          },
+          { date: value, event: pickerEvent },
+        );
+      }
+      await enterFromPicker(date, '2026-12-11');
+      await page.getByLabel('Branch / area office').fill('Format pipeline demo');
+      assert.equal(await date.inputValue(), '2026-12-11');
+      await page.goto(url + '/?issue=24&as=field');
+      await page.getByRole('button', { name: 'Case document', exact: true }).click();
+      await page.getByRole('button', { name: '2 Visit verification', exact: true }).click();
+      const visit = page.getByLabel('Field visit date');
+      await enterFromPicker(visit, '2026-12-09');
+      await page.getByLabel('Person present / relationship').fill('On-site caretaker');
+      await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+      await page.locator('.content[aria-busy="false"]').waitFor();
+      await page.reload();
+      await page.getByRole('button', { name: 'Case document', exact: true }).click();
+      await page.getByRole('button', { name: '2 Visit verification', exact: true }).click();
+      assert.equal(await visit.inputValue(), '2026-12-09');
+    },
+  );
