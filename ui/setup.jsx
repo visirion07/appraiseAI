@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { call, exampleSetup, openPath } from 'appraise-host';
 import { PROPERTY_TYPES, STAGES, CURRENT_STAGES, UNITS } from '../src/model.js';
 import { Input, Button, Head, Steps, Notice } from './shared.jsx';
+import { FormatSettings } from './format-settings.jsx';
 const steps = [
   'Firm details',
   'Jira project',
@@ -177,6 +178,7 @@ export function Setup({ ws, run, finish }) {
                 onChange={(v) => set('historyKey', v)}
               />
             </div>
+            <FormatSettings formats={draft.formats} onChange={v=>set('formats',v)} propertyTypes={PROPERTY_TYPES}/>
           </>
         )}
         {step === 4 && (

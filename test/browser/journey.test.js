@@ -7,6 +7,7 @@ import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { PDFDocument } from 'pdf-lib';
 import { startPreview } from '../../scripts/dev.mjs';
+import { bundle } from '../../scripts/build.mjs';
 
 function stopServer(server) {
   return new Promise((resolve, reject) => {
@@ -183,30 +184,112 @@ test(
     assert.equal(await checkData.isEnabled(), true, 'an unsuccessful request can be retried');
     assert.equal(await button('Submit').count(), 0);
     await go('Check data');
-    await go('Submit');
+    await t.test(
+      'submitting in a Forge issue panel refreshes the native Jira status',
+      async (subtest) => {
+        const built = await bundle();
+        const ticket = await browser.newPage();
+        subtest.after(() => ticket.close());
+        ticket.setDefaultTimeout(7000);
+        async function rpc(name, payload) {
+          const response = await fetch(url + '/rpc/' + name, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Preview-Actor': 'field',
+              'X-Preview-Issue': '24',
+            },
+            body: JSON.stringify(payload),
+          });
+          return response.json();
+        }
+        let refreshes = 0;
+        let rejectRefresh = false;
+        let finishSubmit;
+        const submitRequest = new Promise((resolve) => {
+          finishSubmit = resolve;
+        });
+        const status = ticket.locator('#ticket-status');
+        await ticket.exposeFunction('testForgeBridge', async (method, args) => {
+          if (method === 'invoke') {
+            if (args.functionKey !== 'change' || args.payload.command !== 'submit')
+              return rpc(args.functionKey, args.payload);
+            await submitRequest;
+            const result = await rpc(args.functionKey, args.payload);
+            assert.equal(result.ok, true);
+            return { ok: false, message: 'The submission response was lost.' };
+          }
+          assert.equal(method, 'refresh');
+          refreshes++;
+          if (rejectRefresh) return false;
+          const fresh = await rpc('detail', { issueId: '24' });
+          await status.evaluate((el, value) => {
+            el.textContent = value;
+          }, fresh.data.issue.statusName);
+          return true;
+        });
+        await ticket.route('**/test-panel.js', (route) =>
+          route.fulfill({ path: path.join(built, 'workspace.js') }),
+        );
+        await ticket.route('**/test-ticket', (route) =>
+          route.fulfill({
+            contentType: 'text/html',
+            body: `<p id="ticket-status">Data collection</p><iframe title="Appraisal case"
+          srcdoc='<div id="root"></div><script>window.__bridge = {callBridge: window.testForgeBridge}</script><script src="/test-panel.js"></script>'></iframe>`,
+          }),
+        );
+        await ticket.goto(url + '/test-ticket');
+        const panel = ticket.frameLocator('iframe[title="Appraisal case"]');
+        await button('Case document', panel).click();
+        try {
+          await button('Submit', panel).click();
+          await panel.locator('button:disabled').filter({ hasText: 'Submitting…' }).waitFor();
+          assert.equal(await status.textContent(), 'Data collection');
+        } finally {
+          finishSubmit();
+        }
+        await status.filter({ hasText: 'Report review' }).waitFor();
+        await panel.getByRole('status').filter({ hasText: 'Case document v1 submitted' }).waitFor();
+        await panel.locator('.content[aria-busy="false"]').waitFor();
+        assert.equal(await panel.getByRole('alert').count(), 0);
+        assert.equal(await button('Submit', panel).count(), 0);
+        assert.equal(refreshes, 1);
+
+        rejectRefresh = true;
+        await button('Refresh', panel).click();
+        await panel.getByRole('alert').filter({ hasText: 'Reload this Jira tab' }).waitFor();
+        assert.equal(await button('Submit', panel).count(), 0);
+      },
+    );
+    await go('Refresh');
     await page.locator('.summaryline').getByText('Report review', { exact: true }).waitFor();
     assert.equal(await button('Submit').count(), 0);
     assert.equal(await page.locator('summary').filter({ hasText: 'Inspection v1' }).count(), 1);
     await go('Report');
-    assert.equal(await page.getByLabel('Report narrative').count(), 0);
+    assert.equal(await page.getByRole('textbox',{name:'Report working document'}).count(), 0);
     assert.equal(await button('Submit report').count(), 0);
     await act('office');
     await go('Review queue');
     await go('VAL-24');
-    const narrative = page.getByLabel('Report narrative');
-    assert.match(await narrative.inputValue(), /1450/);
+    const editor=page.getByRole('textbox',{name:'Report working document'});
+    assert.match(await editor.innerText(), /1450/);
+    assert.ok(await editor.locator('table').count()>0);
     assert.equal(await button('Submit report').isDisabled(), true);
-    await narrative.fill('The officer verified the measured first-floor extension.');
-    await go('Save edits');
+    await editor.locator('h1').first().click();
+    await page.keyboard.press('End');
+    await button('Bold').click();
+    await page.keyboard.type(' - officer reviewed');
+    await editor.locator('td p').first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' - corrected in the office');
+    await go('Save draft');
     await go('Refresh');
-    assert.equal(
-      await narrative.inputValue(),
-      'The officer verified the measured first-floor extension.',
-    );
+    assert.match(await editor.locator('h1 strong').innerText(),/officer reviewed/);
+    assert.match(await editor.locator('td').first().innerText(),/corrected in the office/);
     for (const box of await page.locator('.panel input[type=checkbox]').all()) await box.check();
     await go('Submit report');
     await page.locator('.summaryline').getByText('Submitted', { exact: true }).waitFor();
-    assert.equal(await narrative.count(), 0);
+    assert.equal(await editor.count(), 0);
     await go('Get report PDF v1');
     const downloadLink = page.getByRole('link', { name: 'Download report v1', exact: true });
     assert.equal(await downloadLink.getAttribute('download'), 'VAL-24-v1.pdf');

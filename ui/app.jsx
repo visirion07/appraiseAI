@@ -144,6 +144,21 @@ function App() {
     setId(issueId);
     setDetail(d);
     setTab('Case');
+    return d;
+  }
+  async function reloadCase(refreshTicket = false) {
+    const fresh = await open(id);
+    const nativeChange =
+      detail.issue.statusId !== fresh.issue.statusId ||
+      detail.issue.assignee !== fresh.issue.assignee;
+    if (ws.issueId && host.refreshIssueView && (refreshTicket || nativeChange)) {
+      try {
+        await host.refreshIssueView();
+      } catch {
+        setError('The case is up to date. Reload this Jira tab to refresh the ticket.');
+      }
+    }
+    return fresh;
   }
   async function boot() {
     const data = await host.call('workspace');
@@ -162,7 +177,9 @@ function App() {
   useEffect(() => {
     run(boot);
   }, []);
-  const waiting = detail?.record?.data.reportRequest?.state === 'waiting';
+  const waiting =
+    detail?.record?.data.reportRequest?.state === 'waiting' ||
+    detail?.record?.data.casePreparation?.state === 'waiting';
   useEffect(() => {
     if (!waiting || !id) return;
     let active = true,
@@ -207,6 +224,7 @@ function App() {
     ...(ws?.roles.admin ? ['Configuration'] : []),
   ];
   const isCase = tab === 'Case' && !!detail;
+  const refresh = () => run(isCase ? () => reloadCase(true) : boot);
   return (
     <main className={ws?.issueId ? 'issueapp' : 'projectapp'}>
       {host.preview && (
@@ -234,7 +252,7 @@ function App() {
         </div>
         <span className="firm">{ws?.config?.firm || 'Property valuations'}</span>
         {ws && (
-          <Button kind="link" onClick={() => run(isCase ? () => open(id) : boot)}>
+          <Button kind="link" onClick={refresh}>
             Refresh
           </Button>
         )}
@@ -247,7 +265,7 @@ function App() {
       {error && (
         <div className="error" role="alert">
           {error}{' '}
-          <Button kind="link" onClick={() => run(ws ? (isCase ? () => open(id) : boot) : boot)}>
+          <Button kind="link" onClick={refresh}>
             Refresh view
           </Button>
         </div>
@@ -301,7 +319,7 @@ function App() {
               ws={ws}
               detail={detail}
               run={run}
-              reload={() => open(id)}
+              reload={reloadCase}
               back={ws.issueId ? null : () => run(() => nav('Summary'))}
             />
           ) : (

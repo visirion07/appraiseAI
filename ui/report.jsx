@@ -3,6 +3,9 @@ import { call, preview } from 'appraise-host';
 import { REPORT_CHECKS } from '../src/model.js';
 import { canReviewReport } from '../src/report.js';
 import { Button, Input, Tag, Link, Notice } from './shared.jsx';
+import { ReportEditor } from './report-editor.jsx';
+import { reportDocumentText } from '../src/report-document.js';
+import {readReportFile} from './report-download.js';
 
 function ReportDownload({ issueId, version, run, draft = false }) {
   const [file, setFile] = useState(null);
@@ -15,7 +18,7 @@ function ReportDownload({ issueId, version, run, draft = false }) {
   return (
     <Button
       kind="link"
-      onClick={() => run(async () => setFile(await call('reportFile', { issueId, version })))}
+      onClick={() => run(async () => setFile(await readReportFile(call, issueId, version)))}
     >
       {draft ? 'Get draft PDF' : 'Get report PDF v' + version}
     </Button>
@@ -25,16 +28,24 @@ function ReportDownload({ issueId, version, run, draft = false }) {
 export function Report({ detail, ws, change, run }) {
   const c = detail.record.data,
     latest = c.reports.at(-1),
-    inspection = c.submissions.find((item) => item.version === c.accepted),
+    inspection = c.submissions.find((item) => item.version === latest?.submission),
     mayReview = canReviewReport(c, ws.roles, ws.actor),
     mayDeliver = ws.roles.review || ws.roles.office,
     waiting = c.reportRequest?.state === 'waiting',
     editing = c.status === 'Report review' && latest && !waiting && !latest.rejection;
-  const [notes, setNotes] = useState(latest?.conclusions || ''),
+  // CaseView keys Report to the saved revision. A same-revision refresh keeps an in-progress edit.
+  const [original] = useState(() => latest?.workingCopy || latest?.document),
+    [working, setWorking] = useState(original),
     [checks, setChecks] = useState(latest?.checks || REPORT_CHECKS.map(() => false));
+  const editable = editing && mayReview && original;
+  const hasContent = Boolean(
+    working &&
+    (reportDocumentText(working).trim() ||
+      working.content.some((node) => node.type === 'attachment_image')),
+  );
   const versions = [...c.reports]
     .reverse()
-    .filter((r) => !(editing && mayReview && r === latest && r.editable));
+    .filter((r) => !(editable && r === latest && r.editable));
   const [delivery, setDelivery] = useState({
       recipient: c.intake.bank,
       channel: 'Email',
@@ -50,49 +61,35 @@ export function Report({ detail, ws, change, run }) {
         <Tag>{c.status}</Tag>
       </div>
       {!c.accepted && (
-        <Notice>Report preparation opens when the checked case document is accepted.</Notice>
-      )}
-      {inspection?.form.deviations && (
-        <p>
-          <b>Field measurement explanation</b> · {inspection.form.deviations}
-        </p>
-      )}
-      {waiting && (
         <Notice>
-          <b>Waiting for the Rovo draft</b>
-          <p>
-            The officer’s report will appear here when Rovo finishes drafting from accepted
-            inspection v{c.accepted}.
-          </p>
-          {mayReview && Date.now() - Date.parse(c.reportRequest.time) >= 120000 && (
-            <Button onClick={() => change('retryDraft')}>Retry drafting</Button>
-          )}
+          The report draft will appear after the field agent submits a checked case document.
         </Notice>
       )}
-      {editing && mayReview && (
+      {waiting &&
+        !c.pending &&
+        !detail.drift &&
+        mayReview &&
+        Date.now() - Date.parse(c.reportRequest.time) >= 120000 && (
+          <Button onClick={() => change('retryDraft')}>Retry drafting</Button>
+        )}
+      {editable && (
         <>
           <h3>Officer review</h3>
           <p>
-            {latest.origin === 'rovo'
-              ? preview
-                ? 'Local preview draft'
-                : 'Drafted by Rovo'
-              : 'Prepared report'}{' '}
+            {latest.workingCopy
+              ? 'Working copy of report v' + current
+              : latest.origin === 'rovo'
+                ? preview
+                  ? 'Local preview draft'
+                  : 'Drafted by Rovo'
+                : 'Prepared report'}{' '}
             · Inspection v{latest.submission} · Report v{current}
           </p>
-          <p>
-            <b>
-              {latest.area} {latest.unit}
-            </b>{' '}
-            · {latest.basis}
-          </p>
-          <Input
-            label="Report narrative"
-            multiline
-            rows={12}
-            value={notes}
-            onChange={setNotes}
-            maxLength={16000}
+          <ReportEditor
+            initialDocument={original}
+            editable
+            onChange={setWorking}
+            exhibits={inspection?.evidence || []}
           />
           <fieldset>
             <legend>Officer checks</legend>
@@ -113,23 +110,23 @@ export function Report({ detail, ws, change, run }) {
           </fieldset>
           <div className="actions">
             <Button
-              disabled={!notes.trim()}
-              onClick={() => change('saveReport', { version: current, conclusions: notes, checks })}
+              disabled={!hasContent}
+              onClick={() => change('saveReport', { version: current, document: working, checks })}
             >
-              Save edits
+              Save draft
             </Button>
             <Button
               kind="primary"
-              disabled={!notes.trim() || !checks.every(Boolean)}
+              disabled={!hasContent || !checks.every(Boolean)}
               onClick={() =>
-                change('submitReport', { version: current, conclusions: notes, checks })
+                change('submitReport', { version: current, document: working, checks })
               }
             >
               Submit report
             </Button>
           </div>
           {latest.editedAt && <p>Edits saved {new Date(latest.editedAt).toLocaleString()}.</p>}
-          {latest.editable && notes === latest.conclusions && (
+          {latest.editable && original === working && (
             <ReportDownload issueId={c.issueId} version={current} run={run} draft />
           )}
         </>
@@ -158,10 +155,29 @@ export function Report({ detail, ws, change, run }) {
                   />
                 )}
               </div>
-              <p>
-                {r.area} {r.unit} · {r.basis}
-              </p>
-              <p>{r.conclusions}</p>
+              {r.document ? (
+                r === latest && !editable ? (
+                  <ReportEditor
+                    initialDocument={r.document}
+                    exhibits={c.submissions.find((s) => s.version === r.submission)?.evidence}
+                  />
+                ) : (
+                  <details>
+                    <summary>Read report v{r.version}</summary>
+                    <ReportEditor
+                      initialDocument={r.document}
+                      exhibits={c.submissions.find((s) => s.version === r.submission)?.evidence}
+                    />
+                  </details>
+                )
+              ) : (
+                <>
+                  <p>
+                    {r.area} {r.unit} · {r.basis}
+                  </p>
+                  <p>{r.conclusions}</p>
+                </>
+              )}
               {r.rejection && <Notice warn>Rejected · {r.rejection.reason}</Notice>}
             </article>
           ))}

@@ -60,6 +60,39 @@ test('registration reads real Confluence page bodies and distinguishes access de
   });
   await assert.rejects(api.page('901'), (e) => e.status === 403);
 });
+test('Jira enters report review before its Rovo trigger fires, even after a failed transition', async () => {
+  const issue = structuredClone(row);
+  issue.fields.status = { id: '3', name: 'Data collection' };
+  const fires = [];
+  let blocked = true;
+  const api = makeAtlassian({
+    requestJira: async (path, opts = {}) => {
+      if (path.value.endsWith('/transitions')) {
+        if (!opts.method) return response({ transitions: [{ id: '45', to: { id: '4' } }] });
+        if (blocked) return response({}, 409);
+        issue.fields.status = { id: '4', name: 'Report review' };
+      } else if (!opts.method) {
+        return response(issue);
+      } else {
+        for (const label of JSON.parse(opts.body).update?.labels || []) {
+          if (label.add === 'appraise-rovo-requested') {
+            fires.push(issue.fields.status.name);
+            issue.fields.labels.push(label.add);
+          }
+        }
+      }
+      return response(null, 204);
+    },
+  });
+  const job = { owner: 'office', statusId: '4' };
+  const data = { intake, status: 'Report review', reportRequest: { state: 'waiting' } };
+  await assert.rejects(api.align(issue, job, data), /Transition Jira issue/);
+  assert.deepEqual(fires, []);
+  blocked = false;
+  await api.align(issue, job, data);
+  await api.align(issue, job, data);
+  assert.deepEqual(fires, ['Report review']);
+});
 test('Teamwork Graph uses its curated assignment query and distinguishes missing access from zero results', async () => {
   const run = (body) =>
     makeAtlassian({

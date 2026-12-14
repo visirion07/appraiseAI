@@ -1,5 +1,6 @@
 import React from 'react';
 import { openPath, thumbnail } from 'appraise-host';
+import { skillKnowledge } from '../src/knowledge.js';
 
 export function Button({ children, kind = '', ...props }) {
   return (
@@ -179,6 +180,25 @@ export function History({ rows }) {
 export function SourceList({ sources }) {
   return (
     <div>
+      {(sources.formats || []).map((format, i) => (
+        <div className="source" key={format.kind + '-' + (format.pageId || i) + '-' + i}>
+          <b>{format.kind === 'case' ? 'Case document format' : 'Valuation report format'}</b>
+          {format.unavailable ? (
+            <Notice warn>Format page unavailable to this account.</Notice>
+          ) : (
+            <>
+              <Link to={format.href}>
+                {format.title} · v{format.version}
+              </Link>
+              <small>
+                {[format.requester, format.branch, format.program, format.propertyType]
+                  .filter(Boolean)
+                  .join(' · ') || 'Firm default'}
+              </small>
+            </>
+          )}
+        </div>
+      ))}
       {sources.pages.map((p) => (
         <div className="source" key={p.role}>
           <b>{p.role === 'bank' ? 'Requester guideline' : 'Firm SOP'}</b>
@@ -210,9 +230,51 @@ export function SourceList({ sources }) {
           )}
         </div>
       )}
-      {!sources.pages.length && !sources.history && (
+      {!sources.pages.length && !sources.history && !sources.formats?.length && (
         <p className="empty">No external sources configured for this case.</p>
       )}
+      <SkillLibrary />
     </div>
+  );
+}
+
+function SkillLibrary() {
+  const [doc, setDoc] = React.useState('field-skill'),
+    [page, setPage] = React.useState(1);
+  const library = skillKnowledge(),
+    current = skillKnowledge(doc, page);
+  return (
+    <section className="source">
+      <h3>Appraisal skills and forms</h3>
+      <details>
+        <summary>Read the field and valuation knowledge sources</summary>
+        <Input
+          label="Knowledge source"
+          value={doc}
+          options={library.documents.map((d) => ({ value: d.id, label: d.title }))}
+          onChange={(id) => {
+            setDoc(id);
+            setPage(1);
+          }}
+        />
+        <small>
+          {current.path} · Edition {current.edition}
+        </small>
+        <pre className="skill-text">{current.text}</pre>
+        {current.pages > 1 && (
+          <div className="actions">
+            <Button disabled={page === 1} onClick={() => setPage(page - 1)}>
+              Previous source page
+            </Button>
+            <span>
+              Page {page} of {current.pages}
+            </span>
+            <Button disabled={page === current.pages} onClick={() => setPage(page + 1)}>
+              Next source page
+            </Button>
+          </div>
+        )}
+      </details>
+    </section>
   );
 }

@@ -111,6 +111,28 @@ export function makeAtlassian(client = api.asUser()) {
       'Read Confluence page',
     );
   }
+  async function reportImage(id) {
+    requireThat(/^\d+$/.test(id), 'Invalid inspection exhibit.');
+    const result = await client.requestJira(
+      route`/rest/api/3/attachment/thumbnail/${id}?redirect=false&width=900&height=700`,
+    );
+    requireThat(result.ok, 'The Jira thumbnail for an embedded photograph is unavailable.');
+    const data = Buffer.from(await result.arrayBuffer());
+    requireThat(
+      data.length && data.length <= 1500000,
+      'This photograph is too large to embed in the PDF.',
+    );
+    const mime = data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+      ? 'image/png'
+      : data[0] === 255 && data[1] === 216 && data[2] === 255
+        ? 'image/jpeg'
+        : null;
+    requireThat(mime, 'Use a JPEG or PNG photograph for the PDF.');
+    return 'data:' + mime + ';base64,' + data.toString('base64');
+  }
+  async function siteUrl() {
+    return (await jira(route`/rest/api/3/serverInfo`, 'Read Jira site address')).baseUrl;
+  }
   async function workload(id) {
     const operation = 'appraise_assignedWork';
     const query = `query ${operation}($userId: ID!) {
@@ -171,17 +193,15 @@ export function makeAtlassian(client = api.asUser()) {
     if (data.intake.due && current.due !== data.intake.due) fields.duedate = data.intake.due;
     const labels = [];
     if (!current.labels.includes('appraise-ai')) labels.push({ add: 'appraise-ai' });
-    const waiting = data.reportRequest?.state === 'waiting';
+    const waiting =
+      data.reportRequest?.state === 'waiting' || data.casePreparation?.state === 'waiting';
     const labeled = current.labels.includes(DRAFT_LABEL);
-    if (waiting && labeled && job.kind === 'retryDraft') {
-      await jira(
-        route`/rest/api/3/issue/${original.id}`,
-        'Retry the Rovo draft request',
-        jsonBody('PUT', { update: { labels: [{ remove: DRAFT_LABEL }] } }),
-      );
-    }
-    if (waiting && (!labeled || job.kind === 'retryDraft')) labels.push({ add: DRAFT_LABEL });
-    if (!waiting && labeled) labels.push({ remove: DRAFT_LABEL });
+    const transitioning = current.statusId !== job.statusId;
+    const retrigger =
+      waiting &&
+      labeled &&
+      (['retryDraft', 'retryCasePreparation'].includes(job.kind) || transitioning);
+    if (labeled && (!waiting || retrigger)) labels.push({ remove: DRAFT_LABEL });
     const update = labels.length ? { labels } : {};
     if (Object.keys(fields).length || Object.keys(update).length)
       await jira(
@@ -189,8 +209,14 @@ export function makeAtlassian(client = api.asUser()) {
         'Update Jira assignment and case fields',
         jsonBody('PUT', { fields, update }),
       );
-    if (current.statusId !== job.statusId)
-      await transition(original.id, (to) => to.id === job.statusId, data.status);
+    if (transitioning) await transition(original.id, (to) => to.id === job.statusId, data.status);
+    // Adding this label starts Jira Automation. The preceding transition must succeed first.
+    if (waiting && (!labeled || retrigger))
+      await jira(
+        route`/rest/api/3/issue/${original.id}`,
+        'Request the Rovo report draft',
+        jsonBody('PUT', { update: { labels: [{ add: DRAFT_LABEL }] } }),
+      );
   }
   const marker = (parent, n) => 'appraise-' + parent.id + '-correction-' + n;
   async function clearDraftLabel(id) {
@@ -256,6 +282,8 @@ export function makeAtlassian(client = api.asUser()) {
     people,
     search,
     page,
+    reportImage,
+    siteUrl,
     workload,
     align,
     clearDraftLabel,

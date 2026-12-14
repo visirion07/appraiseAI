@@ -1,0 +1,11 @@
+JUNIPER DEMO VALUATIONS
+Fictional comparable evidence E2
+
+Record date: 10 December 2026
+Source: Demonstration sale register, entry JD-10
+Subject component: Plot 42, Jaipur
+Comparison: An invented sale of an adjoining residential plot
+Recorded consideration: INR 4,800,000 for 1,000 sq ft of land
+Reported unit rate: INR 4,800 per sq ft of land
+
+This synthetic record supplies the reproducible rate input for the local demonstration. The reviewing officer must decide whether the property rights, date and location support adoption for Plot 42.

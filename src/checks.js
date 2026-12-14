@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { positive, UNITS } from './model.js';
+import { handoffIssues, handoffValues } from './field-handoff.js';
 
 const factors = { 'sq ft': 1, 'sq m': 1 / 0.09290304, 'sq yd': 9 };
 export function asSquareFeet(area, unit) {
@@ -41,6 +42,9 @@ export function evaluate(c, sources, attachments, submission = c.submissions.at(
   const missing = c.brief.fields.filter((k) => !String(form[k] || '').trim());
   if (missing.length)
     add('fields', 'Complete required field information', missing.join(', '), brief, true);
+  const handoff = handoffIssues(c, form);
+  if (handoff.length)
+    add('handoff', 'Complete the case-document handoff', handoff.join(' '), brief, true);
   if (!form.verified || form.access !== 'Full access')
     add(
       'access',
@@ -182,7 +186,7 @@ export function checkDraft(c, sources, attachments) {
     c.fieldOwner,
     Object.keys(c.form)
       .sort()
-      .map((key) => [key, c.form[key]]),
+      .map((key) => [key, key === 'handoff' ? handoffValues(c.form.handoff) : c.form[key]]),
     c.evidence.map((file) => {
       const original = originals.get(file.id);
       return [file.id, file.category, file.caption, original?.name, original?.mime, original?.size];
@@ -190,6 +194,10 @@ export function checkDraft(c, sources, attachments) {
     c.brief.areaKind,
     c.brief.fields,
     c.brief.photos,
+    c.brief.caseDocument?.edition,
+    c.brief.caseDocument?.formId,
+    c.caseFormat && [c.caseFormat.pageId, c.caseFormat.version],
+    c.casePreparation?.reference,
     (sources.pages || []).map((p) => [p.role, p.source?.href, p.source?.version, p.photos]),
     review.stamp,
     findings.map((flag) => [flag.id, flag.blocking]),

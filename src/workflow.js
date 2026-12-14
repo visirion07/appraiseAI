@@ -2,6 +2,8 @@ import { clean, required, requireThat, UNITS, FIELD_GROUPS, FIELD_OPTIONS } from
 import { checkDraft, evaluate, recordChecks, readyForAcceptance } from './checks.js';
 
 import { canReviewReport, requestReport, updateOfficerReport } from './report.js';
+import { normalizeHandoff } from './field-handoff.js';
+import { caseDocumentPlan } from './knowledge.js';
 
 const textFields = Object.keys(Object.assign({}, ...Object.values(FIELD_GROUPS)));
 const decisions = [
@@ -38,6 +40,7 @@ function writableField(c, e) {
 }
 function saveField(c, p, e) {
   writableField(c, e);
+  c.brief.caseDocument ??= caseDocumentPlan(c.intake, p.form);
   const form = {};
   for (const k of textFields)
     form[k] = k === 'verified' ? p.form?.verified === true : clean(p.form?.[k]);
@@ -65,6 +68,27 @@ function saveField(c, p, e) {
       caption: clean(ref.caption, 400),
     };
   });
+  // Older clients can submit edits to the original inspection fields without replacing the handoff.
+  const handoff = p.form?.handoff ?? c.form.handoff;
+  if (handoff) {
+    form.handoff = normalizeHandoff(handoff, c, e.attachments);
+    for (const source of form.handoff.sources) {
+      if (!source.attachmentId || seen.has(source.attachmentId)) continue;
+      const original = e.attachments.find((a) => a.id === source.attachmentId);
+      c.evidence.push({
+        id: original.id,
+        name: original.name,
+        mime: original.mime,
+        category: 'Supporting document',
+        caption: '',
+      });
+      seen.add(original.id);
+    }
+    requireThat(
+      c.evidence.length <= 80,
+      'Select up to 80 Jira originals, including source-register files.',
+    );
+  }
   c.form = form;
 }
 function currentReview(c, e) {
@@ -191,6 +215,18 @@ export function applyCommand(current, command, p, e) {
         version,
         time: e.time,
         actor: e.actor,
+        ...(c.brief.caseDocument
+          ? {
+              caseDocument: {
+                edition: c.brief.caseDocument.edition,
+                formId: c.brief.caseDocument.formId,
+                ...(c.caseFormat && { caseFormatVersion: c.caseFormat.version }),
+                ...(c.casePreparation?.reference && {
+                  preparationReference: c.casePreparation.reference,
+                }),
+              },
+            }
+          : {}),
         fieldCheck: c.fieldCheck,
         form: structuredClone(c.form),
         evidence: structuredClone(c.evidence),

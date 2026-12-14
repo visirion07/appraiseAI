@@ -1,164 +1,197 @@
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { FIELD_GROUPS } from './model.js';
+import { readFileSync } from 'node:fs';
+import { create as readFont } from 'fontkit';
+import pdfMake from 'pdfmake/build/pdfmake.min.js';
+import roboto from 'pdfmake/build/vfs_fonts.js';
+import { normalizeReportDocument } from './report-document.js';
 
-export async function renderReport(firm, c, r) {
-  const pdf = await PDFDocument.create();
-  pdf.setTitle(c.key + ' · Valuation report v' + r.version);
-  pdf.setAuthor(firm);
-  pdf.setCreationDate(new Date(r.time));
-  pdf.setModificationDate(new Date(r.submittedAt || r.editedAt || r.time));
-  const regular = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const ink = rgb(0.09, 0.16, 0.22),
-    accent = rgb(0.04, 0.36, 0.34),
-    muted = rgb(0.31, 0.37, 0.4);
-  const snapshot = c.submissions.find((v) => v.version === r.submission);
-  let page, y;
-  function addPage() {
-    page = pdf.addPage([595.28, 841.89]);
-    y = 773;
-    page.drawText('APPRAISE.AI   /   ' + c.key, {
-      x: 48,
-      y: 803,
-      font: bold,
-      size: 9,
-      color: accent,
+// These static, redistributable fonts are the only files used by the converter.
+// Document fields can never nominate a filesystem path or a remote font/image URL.
+pdfMake.addVirtualFileSystem(roboto);
+const faces = { Roboto: readFont(Buffer.from(roboto['Roboto-Regular.ttf'], 'base64')) };
+function devanagari() {
+  if (!faces.Devanagari) {
+    const root =
+      './node_modules/@fontsource/noto-sans-devanagari/files/noto-sans-devanagari-devanagari-';
+    const normal = readFileSync(root + '400-normal.woff');
+    const bold = readFileSync(root + '700-normal.woff');
+    pdfMake.addVirtualFileSystem({
+      'dev-regular.woff': normal.toString('base64'),
+      'dev-bold.woff': bold.toString('base64'),
     });
-    page.drawLine({
-      start: { x: 48, y: 790 },
-      end: { x: 547, y: 790 },
-      thickness: 0.7,
-      color: accent,
+    pdfMake.addFonts({
+      Devanagari: {
+        normal: 'dev-regular.woff',
+        bold: 'dev-bold.woff',
+        italics: 'dev-regular.woff',
+        bolditalics: 'dev-bold.woff',
+      },
     });
+    faces.Devanagari = readFont(normal);
   }
-  function printable(value, font) {
-    const text = String(value ?? '')
-      .replace(/₹/g, 'INR ')
-      .replace(/[\x00-\x09\x0b-\x1f]/g, ' ');
-    try {
-      font.encodeText(text.replace(/\n/g, ' '));
-    } catch {
+  return faces.Devanagari;
+}
+function fontFor(value) {
+  const devanagariText = /[\u0900-\u097f\ua8e0-\ua8ff]/u.test(value);
+  const font = devanagariText ? devanagari() : faces.Roboto;
+  for (const char of value) {
+    if (
+      !/[\n\t\r\u200c\u200d\ufe0e\ufe0f]/u.test(char) &&
+      !font.hasGlyphForCodePoint(char.codePointAt(0))
+    )
       throw new Error(
-        'The built-in PDF font cannot render part of this text. Attach a prepared PDF that preserves the original script.',
+        'The PDF fonts do not include “' + char + '”. The working document can still be saved.',
       );
+  }
+  return devanagariText ? 'Devanagari' : 'Roboto';
+}
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+function formattedText(node, meta) {
+  if (node.type === 'hard_break') return [{ text: '\n' }];
+  const style = {};
+  for (const mark of node.marks || []) {
+    if (mark.type === 'strong') style.bold = true;
+    if (mark.type === 'em') style.italics = true;
+    if (mark.type === 'underline') style.decoration = 'underline';
+    if (mark.type === 'link') {
+      const href = mark.attrs.href;
+      if (!href.startsWith('/')) style.link = href;
+      else if (meta.siteUrl) style.link = new URL(href, meta.siteUrl).href;
+      style.color = '#145b64';
+      style.decoration = 'underline';
     }
-    return text;
   }
-  function paragraph(value, { font = regular, size = 10, color = ink, gap = 5 } = {}) {
-    const lines = printable(value, font).split(/\r?\n/);
-    const put = (text) => {
-      if (y < 65) addPage();
-      page.drawText(text, { x: 48, y, font, size, color });
-      y -= size * 1.42;
-    };
-    for (const line of lines) {
-      let current = '';
-      for (const word of line.split(/\s+/)) {
-        if (current && font.widthOfTextAtSize(current + ' ' + word, size) > 498) {
-          put(current);
-          current = '';
-        }
-        for (const letter of (current ? ' ' : '') + word) {
-          if (font.widthOfTextAtSize(current + letter, size) > 498) {
-            put(current);
-            current = '';
-          }
-          current += letter;
-        }
-      }
-      put(current);
+  const runs = [];
+  for (const { segment } of graphemes.segment(node.text)) {
+    const font = fontFor(segment);
+    const previous = runs.at(-1);
+    if (previous?.font === font) previous.text += segment;
+    else runs.push({ text: segment, font, ...style });
+  }
+  return runs;
+}
+
+function drawTable(node, block) {
+  // PDFMake represents span continuations as empty cells. ProseMirror omits them.
+  const body = node.content.map(() => []);
+  for (const [rowIndex, row] of node.content.entries()) {
+    let col = 0;
+    for (const cell of row.content) {
+      while (body[rowIndex][col] !== undefined) col++;
+      const { colspan, rowspan } = cell.attrs;
+      for (let y = 0; y < rowspan; y++)
+        for (let x = 0; x < colspan; x++) body[rowIndex + y][col + x] = {};
+      const header = cell.type === 'table_header';
+      body[rowIndex][col] = {
+        stack: cell.content.map(block),
+        colSpan: colspan,
+        rowSpan: rowspan,
+        ...(header ? { bold: true, fillColor: '#e9f1f0' } : {}),
+      };
+      col += colspan;
     }
-    y -= gap;
   }
-  function section(title) {
-    if (y < 115) addPage();
-    y -= 6;
-    paragraph(title, { font: bold, size: 14, color: accent, gap: 6 });
-  }
-  addPage();
-  paragraph(firm, { font: bold, size: 12, color: accent });
-  paragraph('Property valuation report', { font: bold, size: 24 });
-  paragraph(
-    (r.submittedAt ? 'Officer-submitted report' : 'Unsigned working report') +
-      ' · Version ' +
-      r.version +
-      ' · Inspection v' +
-      r.submission,
-    {
-      size: 10,
-      color: muted,
+  return {
+    table: {
+      headerRows: node.content[0].content.every((cell) => cell.type === 'table_header') ? 1 : 0,
+      widths: body[0].map(() => '*'),
+      body,
     },
-  );
-  section('Engagement');
-  for (const [label, value] of Object.entries({
-    Requester: c.intake.bank,
-    Branch: c.intake.branch,
-    Reference: c.intake.reference,
-    Applicant: c.intake.applicant,
-    Property: c.intake.address,
-    Identifier: c.intake.propertyId,
-    Type: c.intake.type,
-    Purpose: c.intake.purpose,
-  })) {
-    if (value) paragraph(label + ' — ' + value);
+    layout: {
+      hLineWidth: () => 0.4,
+      vLineWidth: () => 0.4,
+      hLineColor: () => '#cbd6d5',
+      vLineColor: () => '#cbd6d5',
+    },
+    margin: [0, 4, 0, 7],
+    fontSize: 9,
+    wordBreak: 'break-all',
+  };
+}
+
+export function reportDefinition(document, meta, images = {}) {
+  const doc = normalizeReportDocument(document);
+  function block(node) {
+    switch (node.type) {
+      case 'heading':
+      case 'paragraph': {
+        const content = (node.content || []).flatMap((child) => formattedText(child, meta));
+        const formatted = { text: content.length ? content : ' ', margin: [0, 0, 0, 4] };
+        if (node.type === 'heading') {
+          const level = node.attrs.level;
+          Object.assign(formatted, {
+            headlineLevel: level,
+            fontSize: [22, 17, 14, 12, 11, 10][level - 1],
+            color: '#184b4b',
+            bold: true,
+            margin: [0, 9, 0, 5],
+          });
+        }
+        return formatted;
+      }
+      case 'table':
+        return drawTable(node, block);
+      case 'bullet_list':
+      case 'ordered_list': {
+        const items = node.content.map((item) => ({ stack: item.content.map(block) }));
+        return node.type === 'bullet_list'
+          ? { ul: items, margin: [0, 2, 0, 5] }
+          : { ol: items, start: node.attrs.order, margin: [0, 2, 0, 5] };
+      }
+      case 'attachment_image': {
+        const { id, alt } = node.attrs;
+        const uri = images[id];
+        if (typeof uri !== 'string' || !/^data:image\/(png|jpeg);base64,/.test(uri))
+          throw new Error(
+            'The photograph for Jira attachment ' +
+              id +
+              ' could not be included in the PDF. Open the original or remove it from the working document.',
+          );
+        const caption = alt
+          ? [
+              {
+                text: formattedText({ type: 'text', text: alt }, meta),
+                fontSize: 9,
+                color: '#4d626a',
+              },
+            ]
+          : [];
+        return { stack: [{ image: uri, fit: [476, 280] }, ...caption], margin: [0, 5, 0, 8] };
+      }
+      default:
+        throw new Error('Unsupported report block: ' + node.type);
+    }
   }
-  section('Inspection and findings');
-  paragraph(c.brief.areaKind + ' — ' + r.area + ' ' + r.unit + ' · ' + r.basis, { font: bold });
-  paragraph(r.conclusions);
-  for (const [group, fields] of Object.entries(FIELD_GROUPS)) {
-    const entries = Object.entries(fields).filter(
-      ([k]) => snapshot.form[k] !== '' && snapshot.form[k] != null,
-    );
-    if (!entries.length) continue;
-    section(group);
-    for (const [k, label] of entries)
-      paragraph(
-        label +
-          ' — ' +
-          (typeof snapshot.form[k] === 'boolean'
-            ? snapshot.form[k]
-              ? 'Yes'
-              : 'No'
-            : snapshot.form[k]),
-      );
-  }
-  section('Evidence register');
-  for (const e of snapshot.evidence)
-    paragraph(
-      e.category +
-        ' — ' +
-        e.name +
-        ' (Jira attachment ' +
-        e.id +
-        ')' +
-        (e.caption ? ' · ' + e.caption : ''),
-    );
-  section('Preparation record');
-  paragraph(
-    'Prepared ' +
-      r.time +
-      ' by ' +
-      r.actor +
-      '. Inspection submitted ' +
-      snapshot.time +
-      ' by ' +
-      snapshot.actor +
-      '.' +
-      (r.submittedBy
-        ? ' Reviewed and submitted by ' + r.submittedBy + ' on ' + r.submittedAt + '.'
-        : ''),
+  return {
+    info: {
+      title: meta.key + ' · Valuation report v' + meta.version,
+      author: meta.firm,
+      ...(meta.createdAt ? { creationDate: new Date(meta.createdAt) } : {}),
+      ...(meta.updatedAt ? { modDate: new Date(meta.updatedAt) } : {}),
+    },
+    pageSize: 'A4',
+    pageMargins: [48, 56, 48, 48],
+    defaultStyle: { font: 'Roboto', fontSize: 10, lineHeight: 1.2, color: '#24343c' },
+    footer: (page, pages) => ({
+      columns: [
+        meta.key + ' · v' + meta.version,
+        { text: page + ' / ' + pages, alignment: 'right' },
+      ],
+      margin: [48, 12],
+      fontSize: 8,
+      color: '#536770',
+    }),
+    pageBreakBefore: (node, context) =>
+      Boolean(
+        node.headlineLevel &&
+        !context.getFollowingNodesOnPage().length &&
+        context.getNodesOnNextPage().length,
+      ),
+    content: doc.content.map(block),
+  };
+}
+
+export async function renderReport(document, metadata, images) {
+  return Uint8Array.from(
+    await pdfMake.createPdf(reportDefinition(document, metadata, images)).getBuffer(),
   );
-  const pages = pdf.getPages();
-  for (const [i, sheet] of pages.entries())
-    sheet.drawText(
-      c.key +
-        '    /    Version ' +
-        r.version +
-        '                                         ' +
-        (i + 1) +
-        ' of ' +
-        pages.length,
-      { x: 48, y: 35, font: regular, size: 9, color: muted },
-    );
-  return pdf.save();
 }

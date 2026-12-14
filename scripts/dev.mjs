@@ -6,11 +6,14 @@ import { bundle } from './build.mjs';
 import { fixture, team } from './fixture.js';
 import { makeService } from '../src/service.js';
 import { seedPreview } from './seed-preview.js';
+import { seedFirmDemo } from './seed-firm-demo.js';
 
 export async function startPreview(port = 0, seed = false) {
   const folder = await bundle(true),
     site = fixture();
-  if (seed) await seedPreview(site);
+  const issueId =
+    seed === 'firm' ? await seedFirmDemo(site) : seed ? await seedPreview(site) : null;
+  const casePath = issueId ? '/?issue=' + issueId + (seed === 'firm' ? '&as=office' : '') : '/';
   const mimes = {
     'index.html': 'text/html',
     'workspace.js': 'text/javascript',
@@ -20,6 +23,10 @@ export async function startPreview(port = 0, seed = false) {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     try {
+      if (seed === 'firm' && req.method === 'GET' && url.pathname === '/' && !url.search) {
+        res.writeHead(302, { location: casePath }).end();
+        return;
+      }
       if (
         req.method === 'POST' &&
         req.headers.origin &&
@@ -58,7 +65,7 @@ export async function startPreview(port = 0, seed = false) {
         let body = '';
         for await (const part of req) {
           body += part;
-          if (body.length > 560000) throw Error('Preview request is too large.');
+          if (body.length > 1600000) throw Error('Preview request is too large.');
         }
         const p = JSON.parse(body || '{}'),
           action = url.pathname.slice(5);
@@ -80,30 +87,40 @@ export async function startPreview(port = 0, seed = false) {
         } else {
           if (
             !Object.hasOwn(svc, action) ||
-            ['reportAgentInput', 'receiveAgentReport'].includes(action)
+            ['reportAgentInput', 'draftingTask', 'agentKnowledge', 'receiveAgentReport'].includes(
+              action,
+            )
           )
             throw Error('Unknown preview action.');
           data = await svc[action](ctx, p);
           if (
-            action === 'change' &&
+            ['change', 'enroll'].includes(action) &&
             site.issues.get(p.issueId)?.labels.includes('appraise-rovo-requested')
           ) {
             const officer = makeService(site.api('office'), site.store);
             const connection = { projectId: '20', accountId: 'office' };
-            const input = await officer.reportAgentInput(connection, p);
-            const { area, unit, basis, deviations } = input.inspection;
+            const input = await officer.draftingTask(connection, p);
+            const report = input.task === 'valuation-report';
+            const summary = report
+              ? 'Local preview draft. The accepted inspection records ' +
+                input.inspection.area +
+                ' ' +
+                input.inspection.unit +
+                ' by ' +
+                input.inspection.basis +
+                '. ' +
+                input.inspection.deviations
+              : '';
+            const result = report
+              ? { summary, sections: { [input.sectionHeadings[0]]: summary } }
+              : {
+                  instructions:
+                    'Check the intake, property identity, available originals and measured area.',
+                  questions: [],
+                };
             await officer.receiveAgentReport(connection, {
               issueId: p.issueId,
-              response:
-                input.draftReference +
-                '\nLocal preview draft. The accepted inspection records ' +
-                area +
-                ' ' +
-                unit +
-                ' by ' +
-                basis +
-                '. ' +
-                deviations,
+              response: input.draftReference + '\n' + JSON.stringify(result),
             });
           }
         }
@@ -138,6 +155,19 @@ export async function startPreview(port = 0, seed = false) {
       }
       if (url.pathname === '/wiki/pages/viewpage.action') {
         const page = await site.api('office').page(url.searchParams.get('pageId'));
+        if (page.previewHtml) {
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.end(
+            '<!doctype html><meta charset="utf-8"><title>' +
+              page.title +
+              '</title><main><h1>' +
+              page.title +
+              '</h1>' +
+              page.previewHtml +
+              '</main>',
+          );
+          return;
+        }
         res.setHeader('Content-Type', 'text/plain');
         res.end(
           page.title +
@@ -164,10 +194,11 @@ export async function startPreview(port = 0, seed = false) {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', resolve);
   });
-  return { server, url: 'http://127.0.0.1:' + server.address().port };
+  const url = 'http://127.0.0.1:' + server.address().port;
+  return { server, url, caseUrl: url + casePath };
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const seed = process.argv.includes('--demo');
-  const { url } = await startPreview(Number(process.env.PORT || 4173), seed);
-  console.log('Fictional appraisal workspace at ' + url + (seed ? '/?issue=24' : ''));
+  const seed = process.argv.includes('--firm-demo') ? 'firm' : process.argv.includes('--demo');
+  const { caseUrl } = await startPreview(Number(process.env.PORT || 4173), seed);
+  console.log('Fictional appraisal workspace at ' + caseUrl);
 }

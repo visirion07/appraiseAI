@@ -3,17 +3,238 @@ import assert from 'node:assert/strict';
 import { makeService } from '../src/service.js';
 import { fixture } from '../scripts/fixture.js';
 import { config, intake, form, env, legacySubmission } from './fixtures.js';
-import { PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
+import { PDFDocument } from 'pdf-lib';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+async function pdfText(base64) {
+  const task = getDocument({
+    data: Uint8Array.from(Buffer.from(base64, 'base64')),
+    useSystemFonts: false,
+  });
+  const pdf = await task.promise;
+  try {
+    const pages = [];
+    for (let n = 1; n <= pdf.numPages; n++)
+      pages.push(
+        (await (await pdf.getPage(n)).getTextContent()).items.map((item) => item.str).join(' '),
+      );
+    return pages.join('\n');
+  } finally {
+    await task.destroy();
+  }
+}
 const ctx = (accountId) => ({ projectId: '20', accountId });
-async function setup() {
+async function setup({ prepare = true, formats = [] } = {}) {
   const site = fixture(),
     api = site.api('office'),
     svc = makeService(api, site.store);
-  await makeService(site.api('admin'), site.store).configure(ctx('admin'), { revision: 0, config });
+  await makeService(site.api('admin'), site.store).configure(ctx('admin'), {
+    revision: 0,
+    config: { ...config, formats },
+  });
   const row = site.createIssue('Test');
   await svc.enroll(ctx('office'), { issueId: row.id, intake });
+  if (prepare)
+    await svc.receiveAgentReport(ctx('office'), {
+      issueId: row.id,
+      response:
+        row.key +
+        '/case-v1\n' +
+        JSON.stringify({
+          instructions: 'Verify the property against the firm case document.',
+          questions: [],
+        }),
+    });
   return { site, api, svc, row };
 }
+test('enrollment requests a skill-based case document before dispatch; replay cannot change the brief', async () => {
+  const { site, svc, row } = await setup({ prepare: false });
+  const scope = { issueId: row.id };
+  const initial = await svc.detail(ctx('office'), scope);
+  assert.equal(initial.record.data.casePreparation.state, 'waiting');
+  assert.ok(row.labels.includes('appraise-rovo-requested'));
+  await assert.rejects(
+    svc.change(ctx('office'), {
+      ...scope,
+      command: 'assign',
+      revision: initial.record.revision,
+      args: { accountId: 'field' },
+    }),
+    /case document/i,
+  );
+  const task = await svc.draftingTask(ctx('office'), scope);
+  assert.equal(task.task, 'case-document');
+  assert.equal(task.draftReference, row.key + '/case-v1');
+  assert.ok(
+    (
+      await svc.agentKnowledge(ctx('office'), { ...scope, documentId: 'field-skill' })
+    ).text.includes('engagement'),
+  );
+  const response =
+    task.draftReference +
+    '\n' +
+    JSON.stringify({
+      instructions: 'Verify the filed plan.',
+      questions: [{ section: 'Access', label: 'Is the terrace accessible?' }],
+    });
+  await Promise.all(
+    [1, 2].map(() => svc.receiveAgentReport(ctx('office'), { ...scope, response })),
+  );
+  const ready = (await svc.detail(ctx('office'), scope)).record;
+  assert.equal(ready.data.casePreparation.state, 'ready');
+  assert.equal(ready.data.casePreparation.questions[0].required, false);
+  assert.equal(
+    ready.data.audit.filter((a) => a.event.includes('Rovo prepared the field case document'))
+      .length,
+    1,
+  );
+  await svc.change(ctx('office'), {
+    ...scope,
+    command: 'assign',
+    revision: ready.revision,
+    args: { accountId: 'field' },
+  });
+  assert.equal(site.issues.get(row.id).labels.includes('appraise-rovo-requested'), false);
+});
+test('a firm’s published case and report formats govern intake, field checks, Rovo, the officer draft and the filed PDF', async () => {
+  const site = fixture();
+  const p = (s) => ({ type: 'paragraph', content: [{ type: 'text', text: s }] });
+  const h = (s) => ({ ...p(s), type: 'heading', attrs: { level: 2 } });
+  const registry = new Map([
+    ['601', [h('Access inspection'), p('Required: Gate width')]],
+    [
+      '602',
+      [h('Firm opinion'), p('Applicant {{applicant}}'), p('Gate {{Gate width}}'), p('{{section}}')],
+    ],
+  ]);
+  let publishedVersion = 3,
+    reportPrivate = false;
+  const service = (actor) => {
+    const api = site.api(actor),
+      basePage = api.page;
+    api.page = async (id) => {
+      if (!registry.has(id)) return basePage(id);
+      if (reportPrivate && id === '602' && actor === 'field') throw Error('Access denied');
+      return {
+        id,
+        title: 'Firm ' + id,
+        version: { number: publishedVersion },
+        body: {
+          atlas_doc_format: {
+            value: JSON.stringify({ type: 'doc', version: 1, content: registry.get(id) }),
+          },
+        },
+      };
+    };
+    return makeService(api, site.store);
+  };
+  const office = service('office'),
+    field = service('field'),
+    admin = service('admin');
+  await admin.configure(ctx('admin'), {
+    revision: 0,
+    config: {
+      ...config,
+      formats: [
+        { kind: 'case', pageId: '601' },
+        { kind: 'report', pageId: '602', requester: intake.bank },
+      ],
+    },
+  });
+  const issue = site.createIssue('Firm workflow'),
+    scope = { issueId: issue.id };
+  await office.enroll(ctx('office'), { ...scope, intake });
+  publishedVersion = 4;
+  registry.set('602', [h('Replacement policy for future cases')]);
+  const first = await office.draftingTask(ctx('office'), scope);
+  assert.equal(first.format.version, 3);
+  await office.receiveAgentReport(ctx('office'), {
+    ...scope,
+    response:
+      first.draftReference +
+      '\n' +
+      JSON.stringify({ instructions: 'Record site access.', questions: [] }),
+  });
+  const change = async (who, action, args = {}) => {
+    const svc = who === 'field' ? field : office;
+    const { record } = await svc.detail(ctx(who), scope);
+    return svc.change(ctx(who), { ...scope, revision: record.revision, command: action, args });
+  };
+  await change('office', 'assign', { accountId: 'field' });
+  reportPrivate = true;
+  await change('field', 'start');
+  const evidence = site.sampleEvidence(issue.id, true);
+  await change('field', 'checkData', { form, evidence });
+  assert.equal((await field.detail(ctx('field'), scope)).draftCheck.passed, false);
+  const responseField = first.format.fields.find((f) => f.label === 'Gate width');
+  await change('field', 'checkData', {
+    form: { ...form, handoff: { formatAnswers: { [responseField.key]: '4 metres' } } },
+    evidence,
+  });
+  await change('field', 'submit');
+  await assert.rejects(
+    field.agentKnowledge(ctx('field'), { ...scope, documentId: 'report-format' }),
+    /reviewer/i,
+  );
+  const task = await office.draftingTask(ctx('office'), scope);
+  assert.deepEqual(task.sectionHeadings, ['Firm opinion']);
+  assert.equal(task.format.version, 3);
+  const original = await office.agentKnowledge(ctx('office'), {
+    ...scope,
+    documentId: 'report-format',
+  });
+  assert.match(original.text, /Firm opinion/);
+  await office.receiveAgentReport(ctx('office'), {
+    ...scope,
+    response:
+      task.draftReference +
+      '\n' +
+      JSON.stringify({ sections: { 'Firm opinion': 'Physical measurement reconciled.' } }),
+  });
+  const rendered = (await office.detail(ctx('office'), scope)).record.data.reports[0].document;
+  assert.match(JSON.stringify(rendered), /4 metres/);
+  assert.match(JSON.stringify(rendered), /Example owner/);
+  assert.match(JSON.stringify(rendered), /Physical measurement reconciled/);
+  const edited = {
+    type: 'doc',
+    content: [
+      h('Officer-adopted heading'),
+      {
+        type: 'paragraph',
+        content: [
+          {
+            type: 'text',
+            text: 'The reviewed figure is pending a current comparable.',
+            marks: [{ type: 'strong' }],
+          },
+        ],
+      },
+    ],
+  };
+  const args = { version: 1, document: edited, checks: [true, true, true, true] };
+  await assert.rejects(change('field', 'saveReport', args), /reviewer|role/i);
+  await assert.rejects(
+    change('office', 'saveReport', {
+      ...args,
+      document: {
+        type: 'doc',
+        content: [
+          p('Image review'),
+          { type: 'attachment_image', attrs: { id: '987654321', alt: 'Wrong case' } },
+        ],
+      },
+    }),
+    /accepted inspection/i,
+  );
+  await change('office', 'saveReport', args);
+  const saved = (await office.detail(ctx('office'), scope)).record.data.reports[0].document;
+  assert.deepEqual(saved.content[1].content[0].marks, [{ type: 'strong' }]);
+  await change('office', 'submitReport', args);
+  const file = await office.reportFile(ctx('office'), { ...scope, version: 1 });
+  const content = await pdfText(file.base64);
+  assert.match(content, /Officer-adopted heading/);
+  assert.match(content, /reviewed figure is pending/);
+  assert.doesNotMatch(content, /Firm opinion|Physical measurement reconciled/);
+});
 async function collect(site, svc, row) {
   const scope = { issueId: row.id };
   async function change(actor, command, args = {}) {
@@ -31,14 +252,44 @@ test('automation saves one draft across competing callbacks and retains the offi
   const { site, svc, row } = await setup();
   const { change, scope, key } = await collect(site, svc, row);
   assert.ok(row.labels.includes('appraise-rovo-requested'));
-  const request = await svc.reportAgentInput(ctx('office'), scope);
+  await svc.receiveAgentReport(ctx('office'), {
+    ...scope,
+    response:
+      row.key +
+      '/case-v1\n' +
+      JSON.stringify({ instructions: 'Delayed duplicate.', questions: [] }),
+  });
+  assert.ok(row.labels.includes('appraise-rovo-requested'));
+  const request = await svc.draftingTask(ctx('office'), scope);
+  assert.equal(request.inspection.documentId, 'accepted-inspection');
+  assert.equal(
+    request.exhibitCount,
+    (await site.store.read(key)).data.submissions[0].evidence.length,
+  );
+  assert.ok(
+    (
+      await svc.agentKnowledge(ctx('office'), { ...scope, documentId: request.exhibitsDocument })
+    ).text.includes('caption'),
+  );
   const payload = {
     ...scope,
-    response: request.draftReference + '\n\nA measured 130 sq ft extension.',
+    response:
+      request.draftReference +
+      '\n' +
+      JSON.stringify({
+        summary: 'A measured 130 sq ft extension.',
+        sections: { [request.sectionHeadings[0]]: 'A measured 130 sq ft extension.' },
+      }),
   };
   for (const method of ['reportAgentInput', 'receiveAgentReport']) {
     await assert.rejects(svc[method](ctx('field'), payload), /reviewer/);
   }
+  row.statusId = config.mapping['Data collection'];
+  for (const method of ['reportAgentInput', 'receiveAgentReport']) {
+    await assert.rejects(svc[method](ctx('office'), payload), /Jira.*Report review/);
+  }
+  assert.equal((await site.store.read(key)).data.reports.length, 0);
+  row.statusId = config.mapping['Report review'];
   await assert.rejects(
     svc.receiveAgentReport(ctx('office'), { ...scope, response: 'VAL-22/v1\nWrong case' }),
     /different/,
@@ -68,26 +319,7 @@ test('automation saves one draft across competing callbacks and retains the offi
   assert.notEqual(preview.base64, final.base64);
   const pdf = await PDFDocument.load(Buffer.from(final.base64, 'base64'));
   assert.ok(pdf.getPageCount() > 1);
-  const text = pdf
-    .getPages()
-    .flatMap((page) =>
-      page.node
-        .Contents()
-        .asArray()
-        .map((ref) => {
-          const stream = pdf.context.lookup(ref, PDFRawStream);
-          const data = stream.dict.has(PDFName.of('Filter'))
-            ? decodePDFRawStream(stream).decode()
-            : stream.contents;
-          return Array.from(
-            Buffer.from(data)
-              .toString('latin1')
-              .matchAll(/<([0-9A-F]+)>\s*Tj/gi),
-            ([, hex]) => Buffer.from(hex, 'hex').toString('latin1'),
-          ).join(' ');
-        }),
-    )
-    .join(' ');
+  const text = await pdfText(final.base64);
   assert.match(text, /Final officer narrative with all exhibits verified/);
   assert.doesNotMatch(text, /A delayed model response/);
   assert.equal(
@@ -102,6 +334,7 @@ test('acceptance migrates once from Ready for report, including a response recei
   old.data.status = 'Data collection';
   old.data.phase = 'Ready for report';
   delete old.data.reportRequest;
+  delete old.data.casePreparation;
   row.statusId = config.mapping['Data collection'];
   row.labels = ['appraise-ai'];
   await site.store.write(key, old.revision, old.data);

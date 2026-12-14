@@ -1,3 +1,5 @@
+import { caseDocumentPlan } from './knowledge.js';
+
 export const STAGES = [
   'New request',
   'Assigned',
@@ -41,6 +43,7 @@ export const REPORT_CHECKS = [
 ];
 export const FIELD_GROUPS = {
   'Visit verification': {
+    visitDate: 'Field visit date',
     access: 'Site access',
     present: 'Person present / relationship',
     actualAddress: 'Address at site',
@@ -58,6 +61,10 @@ export const FIELD_GROUPS = {
     east: 'East boundary',
     west: 'West boundary',
     siteNotes: 'Site observations',
+    approvedUse: 'Approved use and source',
+    tenure: 'Tenure as stated and source',
+    location: 'Landmark and coordinates',
+    setbacks: 'Setbacks and demarcation',
   },
   Measurements: {
     unit: 'Area unit',
@@ -71,6 +78,8 @@ export const FIELD_GROUPS = {
     condition: 'Condition',
     carpet: 'Carpet area',
     approvedArea: 'Sanctioned area',
+    saleable: 'Saleable area',
+    commonRights: 'Common rights and loading source',
     floorSchedule: 'Floor-wise measurements',
     deviations: 'Measurement explanation',
   },
@@ -93,7 +102,8 @@ export const FIELD_OPTIONS = {
 };
 export const INTAKE = {
   bank: 'Requester / bank',
-  branch: 'Branch or program',
+  branch: 'Branch / area office',
+  program: 'Loan program',
   reference: 'Request reference',
   applicant: 'Applicant',
   owner: 'Property owner',
@@ -101,8 +111,14 @@ export const INTAKE = {
   propertyId: 'Property identifier',
   address: 'Property address',
   type: 'Property type',
+  requesterPropertyType: 'Property type on requester instruction',
+  reportType: 'Valuation family',
+  requestedForm: 'Requested form title, revision or issue date',
+  scope: 'Asset scope and exclusions',
+  instructionSource: 'Instruction source or locator',
   purpose: 'Valuation purpose',
   received: 'Received date',
+  effectiveDate: 'Effective valuation date',
   due: 'Due date',
   source: 'Request source',
   priority: 'Priority',
@@ -234,6 +250,7 @@ export function normalizeIntake(raw, config) {
   intake.historyKey = jiraKey(intake.historyKey || config.historyKey);
   intake.due = date(intake.due);
   intake.received = date(intake.received);
+  intake.effectiveDate = date(intake.effectiveDate);
   requireThat(
     !intake.due || !intake.received || intake.due >= intake.received,
     'Due date must follow receipt.',
@@ -255,6 +272,7 @@ export function openCase(raw, config, issue, actor, time) {
     phase: '',
     brief: {
       ...template,
+      caseDocument: caseDocumentPlan(intake),
       propertyType: intake.type,
       unit: config.unit,
       sopPage: config.sopPage,

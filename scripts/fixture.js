@@ -14,10 +14,12 @@ const document = (lines) => ({
 export function fixture() {
   const records = new Map(),
     files = new Map(),
-    issues = new Map();
+    issues = new Map(),
+    pages = new Map();
   let count = 23,
     attachmentCount = 0;
   const store = {
+    previewCache: new Map(),
     async read(k) {
       return structuredClone(records.get(k));
     },
@@ -105,6 +107,7 @@ export function fixture() {
         };
       },
       async page(id) {
+        if (pages.has(id)) return structuredClone(pages.get(id));
         if (!['901', '902'].includes(id)) throw Error('Page unavailable');
         return {
           id,
@@ -142,12 +145,22 @@ export function fixture() {
           statusName: STAGES[Number(job.statusId) - 1],
           due: c.intake.due,
           labels:
-            c.reportRequest?.state === 'waiting' ? ['appraise-ai', DRAFT_LABEL] : ['appraise-ai'],
+            c.reportRequest?.state === 'waiting' || c.casePreparation?.state === 'waiting'
+              ? ['appraise-ai', DRAFT_LABEL]
+              : ['appraise-ai'],
         });
       },
       async clearDraftLabel(id) {
         const row = issue(id);
         row.labels = row.labels.filter((label) => label !== DRAFT_LABEL);
+      },
+      async siteUrl() {
+        return 'https://example.atlassian.net';
+      },
+      async reportImage(id) {
+        const f = files.get('attachment:' + id);
+        if (!f?.base64) throw Error('Missing exhibit.');
+        return 'data:' + f.mime + ';base64,' + f.base64;
       },
       async findCorrection(parent, n) {
         return [...issues.values()].find((i) => i.parentId === parent.id && i.number === n);
@@ -187,5 +200,5 @@ export function fixture() {
       return { ...file, category, caption: 'Synthetic test exhibit' };
     });
   }
-  return { api, store, createIssue, sampleEvidence, issues, files };
+  return { api, store, createIssue, sampleEvidence, issues, files, pages };
 }

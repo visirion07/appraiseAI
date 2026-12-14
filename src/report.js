@@ -1,4 +1,6 @@
 import { required, requireThat, REPORT_CHECKS } from './model.js';
+import { envelope, receiveReportSections, routeReport } from './drafting.js';
+import { normalizeReportDocument, reportDocumentText } from './report-document.js';
 
 export const DRAFT_LABEL = 'appraise-rovo-requested';
 export const DRAFT_AGENT = 'Appraisal Report Agent';
@@ -48,19 +50,16 @@ export function draftingContext(c) {
 }
 export function receiveDraft(c, response, time) {
   const source = draftingContext(c);
-  const lines = required(response, 'a Rovo draft', 17000).replace(/\r\n/g, '\n').split('\n');
-  const header = lines
-    .shift()
-    .trim()
-    .replace(/^#{1,6}\s+/, '')
-    .replace(/^draft reference\s*[:-]\s*/i, '')
-    .replace(/^(\*\*|__|`)(.+)\1$/, '$2')
-    .trim();
+  const reply = envelope(response);
   requireThat(
-    header === source.draftReference,
+    reply.reference === source.draftReference,
     'Rovo returned a draft for a different case or inspection.',
   );
-  const conclusions = required(lines.join('\n'), 'the report narrative', 16000);
+  const conclusions = required(
+    reply.json ? reply.json.summary || Object.values(reply.json.sections || {})[0] : reply.body,
+    'the report narrative',
+    16000,
+  );
   const { area, unit, basis } = source.inspection;
   const r = {
     version: (c.reports.at(-1)?.version || 0) + 1,
@@ -77,6 +76,7 @@ export function receiveDraft(c, response, time) {
     editable: true,
     attachmentId: '',
   };
+  r.document = receiveReportSections(c, r, reply);
   c.reports.push(r);
   c.reportRequest.state = 'ready';
   c.audit.push({
@@ -93,7 +93,15 @@ export function updateOfficerReport(c, p, e, submit) {
     latest && !latest.rejection && latest.version === p.version && latest.submission === c.accepted,
     'Refresh and select the current report draft version.',
   );
-  const conclusions = required(p.conclusions, 'the report narrative', 16000);
+  const document = p.document ? normalizeReportDocument(p.document) : null;
+  requireThat(
+    document || !latest.documentEdited,
+    'Open the current Report tab to edit the full working document.',
+  );
+  const conclusions = document
+    ? reportDocumentText(document).slice(0, 16000)
+    : required(p.conclusions, 'the report narrative', 16000);
+  requireThat(conclusions.trim(), 'The report working document is empty.');
   requireThat(
     Array.isArray(p.checks) &&
       p.checks.length === REPORT_CHECKS.length &&
@@ -107,7 +115,7 @@ export function updateOfficerReport(c, p, e, submit) {
   if (!r.editable) {
     const snapshot = c.submissions.find((v) => v.version === c.accepted);
     r = {
-      ...latest,
+      ...structuredClone(latest),
       version: latest.version + 1,
       area: snapshot.form.area,
       unit: snapshot.form.unit,
@@ -120,6 +128,24 @@ export function updateOfficerReport(c, p, e, submit) {
       time: e.time,
     };
     c.reports.push(r);
+  }
+  if (document) {
+    r.document = document;
+    r.documentEdited = true;
+  } else if (!r.document || r.conclusions !== conclusions) {
+    // Upgrade a saved narrative from an older client without discarding structured section text.
+    if (!r.document) r.document = routeReport(c, { ...r, conclusions });
+    else {
+      let replaced = false;
+      const replace = (node) => {
+        if (node.type === 'text' && node.text === r.conclusions) {
+          node.text = conclusions;
+          replaced = true;
+        } else for (const child of node.content || []) replace(child);
+      };
+      replace(r.document);
+      requireThat(replaced, 'Refresh the Report tab to edit the full working document.');
+    }
   }
   Object.assign(r, { conclusions, checks: [...p.checks], editedBy: e.actor, editedAt: e.time });
   if (!submit) return 'Officer saved edits to report v' + r.version;

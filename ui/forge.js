@@ -1,10 +1,12 @@
-import { invoke, router, requestJira, rovo } from '@forge/bridge';
+import { invoke, router, requestJira, rovo, view } from '@forge/bridge';
 import { postOriginal } from './jira-file.js';
+import { sendReportChange } from './report-transfer.js';
 import { CreateIssueModal } from '@forge/jira-bridge';
 export const preview = null;
 export const exampleSetup = null;
+export const refreshIssueView = () => view.refresh();
 export async function call(name, payload = {}) {
-  const result = await invoke(name, payload);
+  const result = await sendReportChange(invoke, name, payload);
   if (!result?.ok) throw Error(result?.message || 'Forge could not complete the request.');
   return result.data;
 }

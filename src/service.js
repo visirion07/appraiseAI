@@ -4,6 +4,11 @@ import { applyCommand, ownerOf } from './workflow.js';
 import { checkDraft, evaluate, acceptanceCriteria } from './checks.js';
 import { readSources } from './sources.js';
 import { renderReport } from './pdf.js';
+import { previewDownloads } from './report-download.js';
+import { normalizeFormats, pinFormats, readFormat } from './formats.js';
+import { envelope, caseTask, receiveCaseBrief, routeReport, reportOutline } from './drafting.js';
+import { skillKnowledge } from './knowledge.js';
+import { valuationDraft } from './valuation/draft.js';
 import {
   canReviewReport,
   needsReportRequest,
@@ -14,6 +19,23 @@ import {
 
 const caseKey = (issue) => 'case:' + issue.projectId + ':' + issue.id;
 const configKey = (projectId) => 'config:' + projectId;
+const awaitingCase = (c) => c.casePreparation?.state === 'waiting';
+const awaitingDraft = (c) => awaitingCase(c) || c.reportRequest?.state === 'waiting';
+function embeddedExhibits(c, r, doc) {
+  const ids = new Set(),
+    snapshot = c.submissions.find((s) => s.version === r.submission);
+  function visit(n) {
+    if (n.type === 'attachment_image') ids.add(String(n.attrs.id));
+    for (const child of n.content || []) visit(child);
+  }
+  visit(doc);
+  for (const id of ids)
+    requireThat(
+      snapshot?.evidence.some((e) => String(e.id) === id && /^image\/(png|jpeg)$/i.test(e.mime)),
+      'Only photographs in the report’s accepted inspection can be embedded.',
+    );
+  return ids;
+}
 const permitted = (c, roles, who) =>
   roles.office || roles.review || roles.approve || (roles.field && c.fieldOwner === who);
 function revision(record, expected) {
@@ -53,10 +75,11 @@ export function makeService(api, store, now = () => new Date()) {
     requireThat(issue.projectId === ctx.projectId, 'Issue belongs to another Jira project.');
     return issue;
   }
-  async function access(ctx, p, write = false) {
+  async function access(ctx, p, write = false, summary = false) {
     const [ws, issue] = await Promise.all([workspace(ctx), locate(ctx, p)]);
     requireThat(ws.config, 'Activate this project first.');
-    const record = await store.read(caseKey(issue));
+    const key = caseKey(issue);
+    const record = summary && store.summary ? await store.summary(key) : await store.read(key);
     if (record)
       requireThat(permitted(record.data, ws.roles, ws.actor), 'You are not assigned to this case.');
     if (write)
@@ -72,6 +95,29 @@ export function makeService(api, store, now = () => new Date()) {
       const other = await workspace({ accountId: ws.actor, projectId: issue.projectId });
       return permitted(prior, other.roles, ws.actor);
     });
+  }
+  async function requireFormatAccess(c, report) {
+    for (const format of [c.caseFormat, report && c.reportFormat].filter(Boolean)) {
+      try {
+        await api.page(format.pageId);
+      } catch {
+        throw Error(
+          'Access to the Confluence ' + format.kind + ' format for this case is required.',
+        );
+      }
+    }
+  }
+  async function registeredFormats(config) {
+    return Promise.all(
+      (config.formats || []).map(async (rule) => {
+        try {
+          const { title, version, href } = readFormat(await api.page(rule.pageId), rule.kind);
+          return { ...rule, title, version, href };
+        } catch {
+          return { kind: rule.kind, unavailable: true };
+        }
+      }),
+    );
   }
   async function migrateReport(ws, issue, record) {
     if (
@@ -118,7 +164,7 @@ export function makeService(api, store, now = () => new Date()) {
       return { issue, record: null };
     }
     ({ issue, record } = await migrateReport(ws, issue, record));
-    if (!record.data.pending && record.data.reportRequest?.state === 'waiting') {
+    if (!record.data.pending && awaitingDraft(record.data)) {
       record = await adoptDraft(issue, record);
     }
     const c = record.data;
@@ -127,6 +173,46 @@ export function makeService(api, store, now = () => new Date()) {
     const draftCheck = c.fieldCheck ? checkDraft(c, sources, issue.attachments) : null;
     if (draftCheck) draftCheck.current = draftCheck.stamp === c.fieldCheck.stamp;
     const criteria = acceptanceCriteria(c, review);
+    for (const r of c.reports) {
+      if (!r.document && !r.attachmentId && r.editable) r.document = routeReport(c, r);
+      if (
+        !r.document &&
+        !r.editable &&
+        r === c.reports.at(-1) &&
+        c.status === 'Report review' &&
+        !r.rejection &&
+        r.submission === c.accepted &&
+        canReviewReport(c, ws.roles, ws.actor)
+      ) {
+        r.workingCopy = routeReport(c, { ...r, version: r.version + 1 });
+      }
+    }
+    if (c.caseFormat) {
+      try {
+        await api.page(c.caseFormat.pageId);
+      } catch {
+        // Published questions are part of the enrolled case. The original source is permission-checked.
+        c.caseFormat = {
+          kind: 'case',
+          configured: true,
+          unavailable: true,
+          fields: c.caseFormat.fields,
+        };
+      }
+    }
+    if (c.reportFormat) {
+      const format = c.reportFormat;
+      c.reportFormat = { kind: 'report', configured: true };
+      if (canReviewReport(c, ws.roles, ws.actor)) {
+        try {
+          await api.page(format.pageId);
+          const { document, ...metadata } = format;
+          c.reportFormat = metadata;
+        } catch {
+          c.reportFormat.unavailable = true;
+        }
+      }
+    }
     return {
       issue,
       record,
@@ -151,6 +237,12 @@ export function makeService(api, store, now = () => new Date()) {
       statusIds: types.find((t) => t.id === p.config.workType)?.statuses.map((s) => s.id) || [],
     });
     const sources = await readSources(config, api, store);
+    config.formats = normalizeFormats(p.config.formats);
+    const formats = await registeredFormats(config);
+    requireThat(
+      !formats.some((f) => f.unavailable),
+      'Verify access and document structure for every registered Confluence format before activation.',
+    );
     requireThat(
       !sources.pages.some((x) => x.unavailable) && !sources.history?.unavailable,
       'Verify access to every configured source before activation.',
@@ -246,17 +338,20 @@ export function makeService(api, store, now = () => new Date()) {
       until: 0,
     };
   }
-  const inboxKey = (issue, c) => caseKey(issue) + ':rovo:' + c.accepted;
+  const inboxKey = (issue, c) =>
+    caseKey(issue) + ':rovo:' + (awaitingCase(c) ? 'case-v1' : c.accepted);
   async function adoptDraft(issue, record) {
     const key = caseKey(issue);
-    const inbox = await store.read(inboxKey(issue, record.data));
-    if (!inbox) return record;
     for (let attempt = 0; attempt < 3; attempt++) {
-      if (record.data.pending || record.data.reportRequest?.state !== 'waiting') return record;
+      if (record.data.pending || !awaitingDraft(record.data)) return record;
+      const usedInbox = inboxKey(issue, record.data);
+      const inbox = await store.read(usedInbox);
+      if (!inbox) return record;
       const next = structuredClone(record.data);
-      receiveDraft(next, inbox.data.response, inbox.data.time);
+      if (awaitingCase(next)) receiveCaseBrief(next, inbox.data.response, inbox.data.time);
+      else receiveDraft(next, inbox.data.response, inbox.data.time);
       try {
-        await store.write(key, record.revision, next);
+        await store.write(key, record.revision, next, undefined, usedInbox);
         return { revision: record.revision + 1, data: next };
       } catch (error) {
         if (!error.message.includes('Another update')) throw error;
@@ -265,13 +360,151 @@ export function makeService(api, store, now = () => new Date()) {
     }
     return record;
   }
+  function requireJiraReportReview(ws, issue) {
+    requireThat(
+      issue.statusId === ws.config.mapping['Report review'],
+      'Jira must reach Report review before Rovo can draft the report.',
+    );
+  }
   async function reportAgentInput(ctx, p) {
-    const { ws, record } = await access(ctx, p);
+    const { ws, issue, record } = await access(ctx, p);
     requireThat(
       record && canReviewReport(record.data, ws.roles, ws.actor),
       'The Rovo connection requires an office reviewer for this case.',
     );
+    requireJiraReportReview(ws, issue);
+    await requireFormatAccess(record.data, true);
     return draftingContext(record.data);
+  }
+  async function draftingTask(ctx, p) {
+    const { ws, issue, record } = await access(ctx, p);
+    requireThat(
+      record && canReviewReport(record.data, ws.roles, ws.actor),
+      'A Rovo office reviewer connection is required.',
+    );
+    const c = record.data;
+    await requireFormatAccess(c, !awaitingCase(c));
+    const sources = await pack(ws, c);
+    const knowledge = {
+      ...skillKnowledge(),
+      firmGuidance: sources.pages.map((page) => ({
+        ...page,
+        documentId: page.role === 'sop' ? 'firm-sop' : 'requester-guidance-page',
+      })),
+      history: sources.history,
+    };
+    if (awaitingCase(c)) {
+      requireThat(
+        c.status === 'New request' && issue.statusId === ws.config.mapping['New request'],
+        'Jira must be in New request to prepare a case document.',
+      );
+      let reportTarget = null;
+      if (c.reportFormat) {
+        try {
+          await api.page(c.reportFormat.pageId);
+          reportTarget = {
+            title: c.reportFormat.title,
+            version: c.reportFormat.version,
+            documentId: 'report-format',
+          };
+        } catch {
+          reportTarget = { configured: true, unavailable: true };
+        }
+      }
+      return { ...caseTask(c), knowledge, reportTarget };
+    }
+    requireJiraReportReview(ws, issue);
+    const context = draftingContext(c);
+    const working = valuationDraft(
+      c,
+      c.submissions.find((s) => s.version === c.accepted),
+    );
+    const { inspection, exhibits, ...identity } = context;
+    return {
+      ...identity,
+      task: 'valuation-report',
+      skill: 'prepare-real-appraiser-valuation',
+      knowledge,
+      inspection: {
+        visitDate: inspection.visitDate,
+        area: inspection.area,
+        unit: inspection.unit,
+        basis: inspection.basis,
+        documentId: 'accepted-inspection',
+      },
+      exhibitCount: exhibits.length,
+      exhibitsDocument: 'accepted-exhibits',
+      workingDocument: 'report-working',
+      format: c.reportFormat
+        ? {
+            title: c.reportFormat.title,
+            pageId: c.reportFormat.pageId,
+            version: c.reportFormat.version,
+          }
+        : { title: working.plan.title, status: working.plan.status },
+      sectionHeadings: reportOutline(c, working),
+      reviewQuestions: working.reviewQuestions.slice(0, 12),
+      returnFormat:
+        'First the draftReference on its own line, then JSON containing summary and sections keyed by the exact section headings. Read the working and format with read-appraisal-knowledge.',
+    };
+  }
+  async function agentKnowledge(ctx, p) {
+    const { ws, record } = await access(ctx, p);
+    requireThat(
+      record && permitted(record.data, ws.roles, ws.actor),
+      'Case access required to read knowledge.',
+    );
+    const c = record.data;
+    if (
+      [
+        'firm-sop',
+        'requester-guidance-page',
+        'report-working',
+        'report-format',
+        'case-format',
+        'accepted-inspection',
+        'accepted-exhibits',
+      ].includes(p.documentId)
+    ) {
+      const isCase = p.documentId === 'case-format';
+      let source;
+      if (p.documentId === 'firm-sop' || p.documentId === 'requester-guidance-page') {
+        const id = p.documentId === 'firm-sop' ? c.brief.sopPage : c.brief.bankPage;
+        requireThat(id, 'No guidance page of this type is configured on this case.');
+        const page = await api.page(id);
+        source = {
+          title: page.title,
+          version: page.version.number,
+          content: page.body?.atlas_doc_format?.value,
+        };
+      } else {
+        requireThat(
+          isCase || canReviewReport(c, ws.roles, ws.actor),
+          'An office reviewer is required for report sources.',
+        );
+        await requireFormatAccess(c, !isCase);
+        const snap = c.submissions.find((s) => s.version === c.accepted && c.accepted);
+        if (['report-working', 'accepted-inspection', 'accepted-exhibits'].includes(p.documentId)) {
+          requireThat(snap, 'An accepted inspection is required.');
+          source =
+            p.documentId === 'report-working'
+              ? valuationDraft(c, snap)
+              : p.documentId === 'accepted-inspection'
+                ? snap.form
+                : snap.evidence;
+        } else source = isCase ? c.caseFormat : c.reportFormat;
+      }
+      requireThat(source, 'The selected format or accepted inspection is unavailable.');
+      const value = JSON.stringify(source),
+        page = Number(p.page || 1),
+        pages = Math.ceil(value.length / 6500);
+      requireThat(
+        Number.isSafeInteger(page) && page >= 1 && page <= pages,
+        'Choose an available knowledge page.',
+      );
+      return { id: p.documentId, page, pages, text: value.slice((page - 1) * 6500, page * 6500) };
+    }
+    return skillKnowledge(p.documentId, Number(p.page || 1));
   }
   // Invoked only by the authenticated Automation module. The durable inbox also covers a
   // callback arriving before Jira has finished updating the assignee and status.
@@ -281,19 +514,37 @@ export function makeService(api, store, now = () => new Date()) {
       record && canReviewReport(record.data, ws.roles, ws.actor),
       'The automation connection requires an office reviewer for this case.',
     );
-    if (record.data.reportRequest?.state === 'ready') {
-      await api.clearDraftLabel(issue.id);
+    const c = record.data,
+      reference = envelope(p.response).reference;
+    const forCase = !!c.casePreparation && reference === c.casePreparation.reference;
+    // Assignment clears the intake trigger. A delayed case callback cannot clear the report trigger.
+    if (forCase && c.casePreparation.state === 'ready') return;
+    if (!forCase && c.reportRequest?.state === 'ready') {
+      requireThat(
+        reference === c.key + '/v' + c.accepted,
+        'Rovo returned a draft for a different case or inspection.',
+      );
+      if (!awaitingDraft(c)) await api.clearDraftLabel(issue.id);
       return;
     }
+    if (forCase)
+      requireThat(
+        issue.statusId === ws.config.mapping['New request'],
+        'Jira must be in New request to prepare a case document.',
+      );
+    else requireJiraReportReview(ws, issue);
+    await requireFormatAccess(c, !forCase);
     const time = now().toISOString();
-    receiveDraft(structuredClone(record.data), p.response, time);
+    if (forCase) receiveCaseBrief(structuredClone(c), p.response, time);
+    else receiveDraft(structuredClone(c), p.response, time);
     try {
       await store.write(inboxKey(issue, record.data), 0, { response: p.response, time });
     } catch (error) {
       if (!error.message.includes('Another update')) throw error;
     }
-    await adoptDraft(issue, await store.read(caseKey(issue)));
-    await api.clearDraftLabel(issue.id);
+    const result = await adoptDraft(issue, await store.read(caseKey(issue)));
+    if (!forCase && !result.data.pending && !awaitingDraft(result.data))
+      await api.clearDraftLabel(issue.id);
   }
   async function syncRecord(issue, rec) {
     const key = caseKey(issue);
@@ -342,7 +593,10 @@ export function makeService(api, store, now = () => new Date()) {
       await api.align(issue, job, data);
       delete data.pending;
       await write();
-      if (data.reportRequest?.state === 'waiting') await adoptDraft(issue, { revision: rev, data });
+      if (awaitingDraft(data)) {
+        const result = await adoptDraft(issue, { revision: rev, data });
+        if (!awaitingCase(data) && !awaitingDraft(result.data)) await api.clearDraftLabel(issue.id);
+      }
       return true;
     } catch (error) {
       if (data.pending) {
@@ -360,6 +614,13 @@ export function makeService(api, store, now = () => new Date()) {
     if (record) return { id: issue.id, existing: true };
     requireThat(issue.typeId === ws.config.workType, 'Choose the configured valuation work type.');
     const data = openCase(p.intake, ws.config, issue, ws.actor, now().toISOString());
+    Object.assign(data, await pinFormats(api, ws.config.formats, data.intake));
+    data.casePreparation = {
+      state: 'waiting',
+      reference: data.key + '/case-v1',
+      time: now().toISOString(),
+      questions: [],
+    };
     data.pending = pending(data, ws.config);
     await store.write(caseKey(issue), 0, data);
     await syncRecord(issue, { revision: 1, data });
@@ -401,6 +662,28 @@ export function makeService(api, store, now = () => new Date()) {
       'Jira changed outside the case. Reconcile Jira before continuing.',
     );
     const sources = await pack(ws, c);
+    if (['saveReport', 'submitReport'].includes(p.command)) {
+      requireThat(canReviewReport(c, ws.roles, ws.actor), 'An office reviewer is required.');
+    }
+    if (p.command === 'assign')
+      requireThat(
+        !awaitingCase(c),
+        'Rovo is preparing the field case document. Assign the inspection when it is ready.',
+      );
+    if (p.command === 'retryCasePreparation') {
+      requireThat(
+        canReviewReport(c, ws.roles, ws.actor) && awaitingCase(c) && c.status === 'New request',
+        'Only the assigned office can retry a pending field case document.',
+      );
+      requireThat(
+        now().getTime() - Date.parse(c.casePreparation.time) >= 120000,
+        'Allow two minutes for Rovo to prepare the case document.',
+      );
+      c.casePreparation.time = now().toISOString();
+      c.pending = pending(c, ws.config, p.command);
+      await store.write(caseKey(issue), record.revision, c);
+      return syncRecord(issue, { revision: record.revision + 1, data: c });
+    }
     const next = applyCommand(c, p.command, p.args || {}, {
       ...ws,
       time: now().toISOString(),
@@ -418,9 +701,13 @@ export function makeService(api, store, now = () => new Date()) {
       if (p.command === 'resolveCorrection') next.pending.number = p.args.number;
     }
     let artifact;
+    if (p.command === 'saveReport' || p.command === 'submitReport') {
+      const r = next.reports.at(-1);
+      if (r.document) embeddedExhibits(next, r, r.document);
+    }
     if (p.command === 'submitReport' && !next.reports.at(-1).attachmentId) {
       const r = next.reports.at(-1);
-      const bytes = await renderReport(ws.config.firm, next, r);
+      const bytes = await convertReport(ws, issue, next, r);
       artifact = {
         key: caseKey(issue) + ':pdf:' + r.version,
         base64: Buffer.from(bytes).toString('base64'),
@@ -428,6 +715,33 @@ export function makeService(api, store, now = () => new Date()) {
     }
     await store.write(caseKey(issue), record.revision, next, artifact);
     if (doSync) await syncRecord(issue, { revision: record.revision + 1, data: next });
+    return true;
+  }
+  async function authorizeReportParts(ctx, p) {
+    const { ws, issue, record } = await access(ctx, p, true, true);
+    requireThat(
+      record && canReviewReport(record.data, ws.roles, ws.actor),
+      'An assigned office reviewer is required to save a report.',
+    );
+    revision(record, p.revision);
+    const c = record.data;
+    requireThat(
+      c.status === 'Report review' && !c.pending && c.reportRequest?.state !== 'waiting',
+      'Open the active Report review draft before saving.',
+    );
+    requireThat(
+      issue.statusId === ws.config.mapping[c.status] && issue.assignee === ownerOf(c),
+      'Jira changed outside the case. Reconcile Jira before continuing.',
+    );
+    const latest = c.reports.at(-1);
+    requireThat(
+      c.accepted &&
+        latest &&
+        !latest.rejection &&
+        latest.submission === c.accepted &&
+        latest.version === p.version,
+      'Refresh and select the current report draft version.',
+    );
     return true;
   }
   async function authorizeUpload(ctx, p) {
@@ -444,19 +758,73 @@ export function makeService(api, store, now = () => new Date()) {
     return true;
   }
   async function reportFile(ctx, p) {
-    const { ws, issue, record } = await access(ctx, p);
+    const { ws, issue, record } = await access(ctx, p, false, p.part !== undefined);
     const r = record?.data.reports.find((r) => r.version === p.version);
     requireThat(r && !r.attachmentId, 'Choose a generated report version.');
-    const base64 = r.editable
-      ? Buffer.from(await renderReport(ws.config.firm, record.data, r)).toString('base64')
-      : await store.file(caseKey(issue) + ':pdf:' + r.version);
-    requireThat(base64, 'The report file is unavailable.');
-    return { base64, name: issue.key + '-v' + r.version + (r.editable ? '-draft' : '') + '.pdf' };
+    const name = issue.key + '-v' + r.version + (r.editable ? '-draft' : '') + '.pdf';
+    const fileKey = caseKey(issue) + ':pdf:' + r.version;
+    let file;
+    if (r.editable) {
+      const scope = [ws.actor, fileKey, record.revision],
+        cache = previewDownloads(store.previewCache);
+      if (p.part !== undefined) {
+        revision(record, p.revision);
+        file = await cache.part(scope, p.digest, p.part);
+      } else {
+        const bytes = await convertReport(ws, issue, record.data, r);
+        file = await cache.start(scope, Buffer.from(bytes).toString('base64'));
+      }
+    } else if (store.fileInfo) {
+      file =
+        p.part === undefined
+          ? await store.fileInfo(fileKey)
+          : await store.filePart(fileKey, p.part);
+      if (file && !file.base64) file = await store.filePart(fileKey, 0);
+      if (p.part !== undefined)
+        requireThat(file?.digest === p.digest, 'The report changed while downloading.');
+    } else file = { base64: await store.file(fileKey) };
+    requireThat(file?.base64, 'The report file is unavailable.');
+    return { ...file, name, revision: record.revision };
   }
-  async function knowledge(ctx) {
+  async function convertReport(ws, issue, c, r) {
+    const document = r.document || routeReport(c, r);
+    const ids = embeddedExhibits(c, r, document);
+    const images = {};
+    let bytes = 0;
+    for (const id of ids) {
+      requireThat(
+        issue.attachments.some((a) => String(a.id) === id),
+        'A photograph in the report is unavailable on the referenced inspection.',
+      );
+      images[id] = await api.reportImage(id);
+      bytes += images[id].length;
+      requireThat(
+        bytes <= 4200000,
+        'The embedded photographs exceed the report size limit. Use exhibit links for additional originals.',
+      );
+    }
+    return renderReport(
+      document,
+      {
+        key: c.key,
+        version: r.version,
+        firm: ws.config.firm,
+        createdAt: r.time,
+        updatedAt: r.submittedAt || r.editedAt || r.time,
+        siteUrl: await api.siteUrl?.(),
+      },
+      images,
+    );
+  }
+  async function knowledge(ctx, p = {}) {
     const ws = await workspace(ctx);
     requireThat(ws.config && Object.values(ws.roles).some(Boolean), 'A firm role is required.');
-    return pack(ws, { brief: ws.config });
+    if (p.documentId) return skillKnowledge(p.documentId, Number(p.page || 1));
+    return {
+      ...(await pack(ws, { brief: ws.config })),
+      skills: skillKnowledge(),
+      formats: await registeredFormats(ws.config),
+    };
   }
   async function visibleWorkspace(ctx) {
     const ws = await workspace(ctx);
@@ -477,10 +845,13 @@ export function makeService(api, store, now = () => new Date()) {
     workload,
     enroll,
     change,
+    authorizeReportParts,
     authorizeUpload,
     reportFile,
     knowledge,
     reportAgentInput,
+    draftingTask,
+    agentKnowledge,
     receiveAgentReport,
   };
 }

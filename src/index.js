@@ -1,4 +1,6 @@
 import { makeResolver } from '@forge/resolver';
+import { kvs } from '@forge/kvs';
+import { restoreReportChange, stageReportPart } from './report-transport.js';
 import { makeAtlassian } from './atlassian.js';
 import { makeService } from './service.js';
 import { store } from './store.js';
@@ -16,6 +18,7 @@ const methods = [
   'detail',
   'enroll',
   'change',
+  'stageReportPart',
   'authorizeUpload',
   'reportFile',
   'knowledge',
@@ -32,7 +35,21 @@ for (const method of methods)
     };
     const service = makeService(makeAtlassian(), store);
     try {
-      return { ok: true, data: await service[method](ctx, payload || {}) };
+      let input = payload || {};
+      if (method === 'stageReportPart')
+        return {
+          ok: true,
+          data: await stageReportPart(ctx, input, kvs, service.authorizeReportParts),
+        };
+      if (method === 'change' && input.args?.documentTransfer) {
+        await service.authorizeReportParts(ctx, {
+          issueId: input.issueId,
+          revision: input.revision,
+          version: input.args.version,
+        });
+        input = await restoreReportChange(ctx, input, kvs);
+      }
+      return { ok: true, data: await service[method](ctx, input) };
     } catch (error) {
       return { ok: false, message: error.message || 'The request failed. Refresh and try again.' };
     }
@@ -56,6 +73,8 @@ async function automationCase(payload, context, method) {
 }
 export const reportInput = (payload, context) =>
   automationCase(payload, context, 'reportAgentInput');
+export const draftingTask = (payload, context) => automationCase(payload, context, 'draftingTask');
+export const knowledgeAction = (payload, context) => automationCase(payload, context, 'agentKnowledge');
 export async function reportResult(payload, context) {
   try {
     await automationCase(payload, context, 'receiveAgentReport');

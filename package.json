@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "overrides": {
+    "prosemirror-model": "$prosemirror-model",
     "prosemirror-view": "1.44.3",
     "css-what": "8.1.0",
     "glob": "15.0.3"
@@ -20,18 +21,31 @@
     "test:cloud": "node --test test/cloud/installation.test.js"
   },
   "dependencies": {
+    "@fontsource/noto-sans-devanagari": "5.3.2",
     "@forge/api": "8.6.0",
     "@forge/bridge": "7.5.0",
     "@forge/jira-bridge": "1.4.0",
     "@forge/kvs": "2.1.4",
     "@forge/resolver": "2.0.2",
+    "decimal.js": "10.6.0",
+    "fontkit": "3.0.0",
     "pdf-lib": "1.17.1",
+    "pdfmake": "0.3.16",
+    "prosemirror-commands": "1.7.1",
+    "prosemirror-history": "1.5.0",
+    "prosemirror-keymap": "1.2.3",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-schema-list": "1.6.1",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-tables": "1.8.5",
+    "prosemirror-view": "1.44.3",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
   "devDependencies": {
     "@forge/manifest": "13.10.0",
     "esbuild": "0.28.2",
+    "pdfjs-dist": "6.5.438",
     "playwright-core": "1.66.0",
     "prettier": "3.10.2"
   }

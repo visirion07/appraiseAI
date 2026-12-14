@@ -17,6 +17,12 @@ export function Intake({ ws, issue, run, onOpen }) {
   const [created, setCreated] = useState(issue?.id || '');
   const opt = {
     type: cfg.types,
+    reportType: [
+      { value: '', label: 'As supplied at intake' },
+      'Flat',
+      'Land',
+      'Land and Building',
+    ],
     source: ['Email', 'Bank portal', 'Phone', 'Direct client'],
     priority: ['Low', 'Medium', 'High'],
   };
@@ -53,7 +59,7 @@ export function Intake({ ws, issue, run, onOpen }) {
               label={label}
               value={d[key]}
               options={opt[key]}
-              type={['received', 'due'].includes(key) ? 'date' : 'text'}
+              type={['received', 'due', 'effectiveDate'].includes(key) ? 'date' : 'text'}
               multiline={key === 'notes'}
               wide={['address', 'notes'].includes(key)}
               required={['bank', 'applicant', 'address', 'propertyId', 'purpose'].includes(key)}

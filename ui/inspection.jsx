@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react';
 import * as host from 'appraise-host';
 import { FIELD_GROUPS, FIELD_OPTIONS } from '../src/model.js';
 import { Button, Input, Steps, Notice, Link, PhotoPreview } from './shared.jsx';
+import { caseFieldPrompts, handoffValues } from '../src/field-handoff.js';
+import { caseDocumentPlan } from '../src/knowledge.js';
+import { FieldPlan, FormatAnswers, HandoffTable } from './field-handoff.jsx';
 
 const steps = [
   'Request and visit',
@@ -21,6 +24,8 @@ function matchesSavedDraft(form, evidence, saved) {
   });
   return (
     fieldsMatch &&
+    JSON.stringify(handoffValues(form.handoff)) ===
+      JSON.stringify(handoffValues(saved.form.handoff)) &&
     evidence.length === saved.evidence.length &&
     evidence.every((file, i) => {
       const original = saved.evidence[i];
@@ -68,6 +73,11 @@ function CheckFindings({ check, setStep }) {
               Review photographs
             </Button>
           )}
+          {flag.id === 'handoff' && (
+            <Button kind="link" onClick={() => setStep(5)}>
+              Review documents and case questions
+            </Button>
+          )}
         </article>
       ))}
     </>
@@ -87,7 +97,11 @@ export function Inspection({ detail, ws, run, change, step, setStep }) {
     [files, setFiles] = useState(detail.issue.attachments);
   const [appointment, setAppointment] = useState(c.appointment),
     [reason, setReason] = useState('');
-  const [checking, setChecking] = useState(false);
+  const [pendingAction, setPendingAction] = useState('');
+  const plan = React.useMemo(
+    () => c.brief.caseDocument || caseDocumentPlan(c.intake),
+    [c.brief.caseDocument, c.intake],
+  );
   const check = detail.draftCheck;
   const currentCheck = check?.current && matchesSavedDraft(form, evidence, c) ? check : null;
   const checkedFindings = check?.current ? check.findings : [];
@@ -95,13 +109,18 @@ export function Inspection({ detail, ws, run, change, step, setStep }) {
     setFiles(detail.issue.attachments);
   }, [detail.issue.attachments]);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-  async function checkData() {
-    setStep(6);
-    setChecking(true);
+  const handoffProps = {
+    packet: form.handoff,
+    editable,
+    files,
+    onChange: (v) => set('handoff', v),
+  };
+  async function fieldAction(command, args) {
+    setPendingAction(command);
     try {
-      await change('checkData', { form, evidence });
+      await change(command, args);
     } finally {
-      setChecking(false);
+      setPendingAction('');
     }
   }
   const categories = [
@@ -216,6 +235,12 @@ export function Inspection({ detail, ws, run, change, step, setStep }) {
       <h3>{steps[step]}</h3>
       {step === 0 && (
         <>
+          <FieldPlan c={c} plan={plan} />
+          {(plan.requesterItems?.length > 0 || caseFieldPrompts(c).length > 0) && (
+            <Button kind="link" onClick={() => setStep(5)}>
+              Read the case questions
+            </Button>
+          )}
           <p>
             {c.intake.applicant} · {c.intake.address}
           </p>
@@ -257,6 +282,9 @@ export function Inspection({ detail, ws, run, change, step, setStep }) {
           {Object.entries(FIELD_GROUPS[steps[step]])
             .filter(
               ([k]) =>
+                (!['saleable', 'commonRights'].includes(k) ||
+                  c.intake.type === 'Apartment' ||
+                  c.intake.reportType === 'Flat') &&
                 !(
                   c.brief.areaKind === 'Plot area' &&
                   [
@@ -294,6 +322,7 @@ export function Inspection({ detail, ws, run, change, step, setStep }) {
                 <Input
                   key={k}
                   label={label}
+                  type={k === 'visitDate' ? 'date' : 'text'}
                   value={form[k]}
                   help={
                     checkedFindings.some((f) => f.id === 'fields') &&
@@ -337,7 +366,18 @@ export function Inspection({ detail, ws, run, change, step, setStep }) {
           <div className="grid">{categories.map(attach)}</div>
         </>
       )}
-      {step === 5 && attach('Supporting document')}
+      {step === 2 && <HandoffTable group="boundaries" {...handoffProps} />}
+      {step === 3 && <HandoffTable group="components" {...handoffProps} />}
+      {step === 5 && (
+        <>
+          {attach('Supporting document')}
+          <HandoffTable group="sources" {...handoffProps} />
+          <HandoffTable group="observations" prompts={plan.requesterItems} {...handoffProps} />
+          <HandoffTable group="market" {...handoffProps} />
+          <HandoffTable group="gaps" {...handoffProps} />
+          <FormatAnswers c={c} {...handoffProps} />
+        </>
+      )}
       {step === 6 && (
         <>
           {currentCheck && <CheckFindings check={currentCheck} setStep={setStep} />}
@@ -391,7 +431,7 @@ export function Inspection({ detail, ws, run, change, step, setStep }) {
             )}
           </Notice>
         )}
-        {check && !currentCheck && !checking && (
+        {check && !currentCheck && !pendingAction && (
           <Notice warn>The draft or its sources changed. Run Check data again.</Notice>
         )}
       </div>
@@ -401,14 +441,21 @@ export function Inspection({ detail, ws, run, change, step, setStep }) {
             <Button onClick={() => change('saveField', { form, evidence })}>Save draft</Button>
             <Button
               kind={currentCheck ? '' : 'primary'}
-              disabled={checking || !!currentCheck}
-              onClick={checkData}
+              disabled={!!pendingAction || !!currentCheck}
+              onClick={() => {
+                setStep(6);
+                return fieldAction('checkData', { form, evidence });
+              }}
             >
-              {checking ? 'Checking data…' : 'Check data'}
+              {pendingAction === 'checkData' ? 'Checking data…' : 'Check data'}
             </Button>
             {currentCheck?.passed && (
-              <Button kind="primary" onClick={() => change('submit')}>
-                Submit
+              <Button
+                kind="primary"
+                disabled={!!pendingAction}
+                onClick={() => fieldAction('submit')}
+              >
+                {pendingAction === 'submit' ? 'Submitting…' : 'Submit'}
               </Button>
             )}
           </>

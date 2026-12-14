@@ -6,6 +6,8 @@ import { Button, Input, Head, Tabs, Tag, Link, History, Notice, SourceList } fro
 import { Inspection } from './inspection.jsx';
 import { Review } from './review.jsx';
 import { Report } from './report.jsx';
+import { FormatAnswers, HandoffTable } from './field-handoff.jsx';
+import { handoffTables } from '../src/field-handoff.js';
 function Assignment({ ws, detail, run, change }) {
   const c = detail.record.data;
   const [accountId, setId] = useState(ws.config.fieldTeam[0] || ''),
@@ -26,6 +28,17 @@ function Assignment({ ws, detail, run, change }) {
   return (
     <section className="panel">
       <h2>Confirm inspection brief</h2>
+      {c.casePreparation?.state === 'waiting' && (
+        <Notice>
+          Rovo is preparing the case document from the intake and the selected format.
+          {Date.now() - Date.parse(c.casePreparation.time) >= 120000 && (
+            <Button kind="link" onClick={() => change('retryCasePreparation')}>
+              Retry case preparation
+            </Button>
+          )}
+        </Notice>
+      )}
+      {c.casePreparation?.instructions && <p>{c.casePreparation.instructions}</p>}
       <div className="grid">
         <Input
           label="Assign field executive"
@@ -48,7 +61,7 @@ function Assignment({ ws, detail, run, change }) {
         </Button>
         <Button
           kind="primary"
-          disabled={!accountId}
+          disabled={!accountId || c.casePreparation?.state === 'waiting'}
           onClick={() => change('assign', { accountId, notes })}
         >
           Assign inspection
@@ -117,7 +130,7 @@ function Snapshots({ c }) {
             </p>
             <dl>
               {Object.entries(v.form)
-                .filter(([, val]) => val !== '' && val != null)
+                .filter(([key, val]) => key !== 'handoff' && val !== '' && val != null)
                 .map(([k, val]) => (
                   <React.Fragment key={k}>
                     <dt>{titles[k] || k}</dt>
@@ -125,6 +138,15 @@ function Snapshots({ c }) {
                   </React.Fragment>
                 ))}
             </dl>
+            {v.caseDocument?.caseFormatVersion && (
+              <p>
+                {c.caseFormat?.title} · v{v.caseDocument.caseFormatVersion}
+              </p>
+            )}
+            <FormatAnswers c={c} packet={v.form.handoff} />
+            {Object.keys(handoffTables).map((group) => (
+              <HandoffTable key={group} group={group} packet={v.form.handoff} />
+            ))}
             {v.evidence.map((e) => (
               <p key={e.id}>
                 {e.category} · <Link to={'/rest/api/3/attachment/content/' + e.id}>{e.name}</Link>{' '}
@@ -142,11 +164,16 @@ function Snapshots({ c }) {
 export function CaseView({ ws, detail, run, reload, back }) {
   const c = detail.record.data;
   const [tab, setTab] = useState(() =>
-    c.status === 'Report review' && canReviewReport(c, ws.roles, ws.actor) ? 'Report' : 'Overview',
+    c.status === 'Report review'
+      ? canReviewReport(c, ws.roles, ws.actor)
+        ? 'Report'
+        : 'Case document'
+      : 'Overview',
   );
   const [inspectionStep, setInspectionStep] = useState(0);
   const change = (command, args = {}) =>
     run(async () => {
+      let submitError;
       try {
         await call('change', {
           issueId: c.issueId,
@@ -155,10 +182,27 @@ export function CaseView({ ws, detail, run, reload, back }) {
           args,
         });
       } catch (error) {
-        if (command === 'submit') await reload();
-        throw error;
+        if (command !== 'submit') throw error;
+        submitError = error;
       }
-      await reload();
+      const fresh = await reload();
+      if (command !== 'submit') return;
+      const saved = fresh.record.data;
+      if (submitError) {
+        // A lost response can follow a successful write. Confirm this caller's exact submission.
+        const version = (c.submissions.at(-1)?.version || 0) + 1;
+        const submitted = saved.submissions.find(
+          (v) => v.version === version && v.actor === ws.actor,
+        );
+        if (!c.fieldCheck || submitted?.fieldCheck?.stamp !== c.fieldCheck.stamp) throw submitError;
+      }
+      if (
+        saved.status === 'Report review' &&
+        !saved.pending &&
+        !fresh.drift &&
+        canReviewReport(saved, ws.roles, ws.actor)
+      )
+        setTab('Report');
     });
   const pending = c.pending;
   return (
@@ -185,6 +229,7 @@ export function CaseView({ ws, detail, run, reload, back }) {
       {(pending || detail.drift) && (
         <Notice warn>
           <b>{pending ? 'Jira update pending' : 'Jira assignment or workflow changed'}</b>
+          <p>Current Jira status · {detail.issue.statusName}</p>
           <p>
             {pending?.error || 'Refresh the assignment and status in Jira before the next action.'}
           </p>
@@ -207,6 +252,20 @@ export function CaseView({ ws, detail, run, reload, back }) {
           )}
         </Notice>
       )}
+      {c.status === 'Report review' &&
+        c.accepted > 0 &&
+        c.reportRequest &&
+        !pending &&
+        !detail.drift && (
+          <div role="status">
+            <Notice>
+              <strong>Case document v{c.accepted} submitted.</strong>{' '}
+              {c.reportRequest.state === 'ready'
+                ? 'Report v' + c.reports.at(-1).version + ' is ready for officer review.'
+                : 'Rovo is preparing the report for the officer.'}
+            </Notice>
+          </div>
+        )}
       <Tabs
         items={['Overview', 'Case document', 'Report', 'Sources', 'Activity']}
         value={tab}

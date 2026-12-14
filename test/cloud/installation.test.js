@@ -49,9 +49,12 @@ test('appraise.ai cloud installation', async (t) => {
       );
       assert.equal(modules.get('appraisal-context')?.properties.actionVerb, 'GET');
       assert.equal(modules.get('appraisal-context')?.properties.function, 'agent-context');
-      assert.deepEqual(modules.get('appraisal-report-agent')?.properties.actions, [
-        'read-accepted-inspection',
-      ]);
+      const reportAgent=modules.get('appraisal-report-agent')?.properties;
+      for(const key of ['read-accepted-inspection','read-appraisal-drafting-task','read-appraisal-knowledge']) assert.ok(reportAgent?.actions.includes(key),key);
+      for(const key of ['field-case-skill','valuation-report-skill']){
+        assert.ok(modules.has(key),key);
+        assert.ok(reportAgent?.skills.includes(key),key);
+      }
       assert.equal(modules.get('read-accepted-inspection')?.properties.actionVerb, 'GET');
       assert.deepEqual(modules.get('appraisal-automation')?.properties.actions, [
         'save-rovo-report',
@@ -62,6 +65,8 @@ test('appraise.ai cloud installation', async (t) => {
         'index.agentContext',
         'index.reportInput',
         'index.reportResult',
+        'index.draftingTask',
+        'index.knowledgeAction',
       ]) {
         assert.ok(
           release.functions.some((fn) => fn.handler === handler && fn.runtimeName === 'nodejs24.x'),

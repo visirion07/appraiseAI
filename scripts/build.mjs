@@ -2,9 +2,11 @@ import { build } from 'esbuild';
 import { mkdir, copyFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildKnowledge } from './build-knowledge.mjs';
 
 export const root = fileURLToPath(new URL('../', import.meta.url));
 export async function bundle(local = false) {
+  await buildKnowledge();
   const outdir = path.join(root, local ? '.local/ui' : 'static/app');
   await mkdir(outdir, { recursive: true });
   await build({

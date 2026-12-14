@@ -392,6 +392,17 @@ dd {
 .source p {
   white-space: pre-line;
 }
+.skill-text {
+  max-height: 28rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+.handoff-table dl + dl {
+  border-top: 1px solid #dce4e4;
+  padding-top: 8px;
+}
 .finding h3 {
   margin: 0;
 }

@@ -6,6 +6,13 @@ export const team = [
 ];
 import { exampleInspection } from './example.js';
 export { exampleSetup } from './example.js';
+const previewUrl = new URL(location.href);
+const initialActor = previewUrl.searchParams.get('as');
+if (team.some((user) => user.id === initialActor)) {
+  sessionStorage.setItem('preview-actor', initialActor);
+  previewUrl.searchParams.delete('as');
+  history.replaceState(null, '', previewUrl);
+}
 export const actor = () => sessionStorage.getItem('preview-actor') || 'admin';
 export function switchActor(id) {
   sessionStorage.setItem('preview-actor', id);
@@ -35,6 +42,7 @@ export async function thumbnail(id) {
   return r.blob();
 }
 export const askAgent = null;
+export const refreshIssueView = null;
 export async function uploadFile(issueId, file) {
   const result = await fetch('/preview-upload/' + issueId, {
     method: 'POST',

@@ -19,6 +19,7 @@ export async function seedPreview(site) {
   });
   const issueId = site.createIssue(sampleIntake.address).id;
   await service('office').enroll(scope('office'), { issueId, intake: sampleIntake });
+  await service('office').receiveAgentReport(scope('office'),{issueId,response:'VAL-'+issueId+'/case-v1\n'+JSON.stringify({instructions:'Reconcile the measured area and document evidence.',questions:[]})});
   async function command(actor, action, args) {
     const svc = service(actor),
       ctx = scope(actor),
