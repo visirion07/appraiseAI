@@ -3,6 +3,7 @@ import { call, exampleSetup, openPath } from 'appraise-host';
 import { PROPERTY_TYPES, STAGES, CURRENT_STAGES, UNITS } from '../src/model.js';
 import { Input, Button, Head, Steps, Notice } from './shared.jsx';
 import { FormatSettings } from './format-settings.jsx';
+import { DispatchSettings } from './dispatch-settings.jsx';
 const steps = [
   'Firm details',
   'Jira project',
@@ -35,6 +36,7 @@ export function Setup({ ws, run, finish }) {
     [types, setTypes] = useState([]),
     [query, setQuery] = useState(''),
     [users, setUsers] = useState([]),
+    [knownNames, setKnownNames] = useState({}),
     [choice, setChoice] = useState('');
   const [draft, setDraft] = useState(
     () =>
@@ -77,17 +79,39 @@ export function Setup({ ws, run, finish }) {
     };
   }, []);
   const selected = types.find((t) => t.id === draft.workType);
+  const rememberNames = (rows) => setKnownNames((previous) => ({
+    ...previous, ...Object.fromEntries(rows.map((u) => [u.id, u.name])),
+  }));
+  useEffect(() => {
+    if (step !== 5) return;
+    let active = true;
+    call('people', { query: '' }).then((rows) => {
+      if (active) rememberNames(rows);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [step]);
   const lookup = () =>
     run(async () => {
       const result = await call('people', { query });
+      rememberNames(result);
       setUsers(result);
       setChoice(result[0]?.id || '');
     });
   const toggle = (key, item) =>
-    set(
-      key,
-      draft[key].includes(item) ? draft[key].filter((x) => x !== item) : [...draft[key], item],
-    );
+    setDraft((current) => {
+      const removing = current[key].includes(item);
+      const next = {
+        ...current,
+        [key]: removing ? current[key].filter((x) => x !== item) : [...current[key], item],
+      };
+      if (removing && key === 'fieldTeam' && current.dispatch) {
+        next.dispatch = {
+          ...current.dispatch,
+          profiles: current.dispatch.profiles.filter((p) => p.accountId !== item),
+        };
+      }
+      return next;
+    });
   return (
     <>
       <Head over={'Project ' + (ws.projectKey || ws.projectId)} title="Set up appraise.ai" />
@@ -224,7 +248,7 @@ export function Setup({ ws, run, finish }) {
                   <h3>{label}</h3>
                   {draft[key].map((id) => (
                     <div key={id} className="between">
-                      <span>{users.find((u) => u.id === id)?.name || id}</span>
+                      <span>{knownNames[id] || id}</span>
                       <Button
                         kind="link"
                         aria-label={'Remove ' + id + ' from ' + label}
@@ -251,6 +275,12 @@ export function Setup({ ws, run, finish }) {
                 </div>
               ))}
             </div>
+            <DispatchSettings
+              value={draft.dispatch}
+              fieldTeam={draft.fieldTeam}
+              names={knownNames}
+              onChange={(v) => set('dispatch', v)}
+            />
           </>
         )}
         {step === 6 && (

@@ -1,0 +1,154 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { makeMailIntake } from '../src/mail-intake.js';
+import { makeService } from '../src/service.js';
+import { fixture } from '../scripts/fixture.js';
+import { config, intake } from './fixtures.js';
+
+const ctx = (accountId) => ({ projectId: '20', accountId });
+const structured = [
+  'Requester: Meridian',
+  'Applicant: Example',
+  'Property address: 42 Fictional Road',
+  'Property ID: 42',
+  'Property type: Independent house',
+  'Purpose: Mortgage',
+].join('\n');
+
+async function setup(body = structured, overrides = {}) {
+  const site = fixture();
+  const configAtIntake = { ...config, offices: ['office', 'colleague'], ...overrides };
+  await site.store.write('config:20', 0, configAtIntake);
+  const service = (actor) => makeService(site.api(actor), site.store);
+  let row;
+  let captured;
+  const jira = {
+    async createIssue({ marker, ownerId, intake }) {
+      row = site.createIssue(intake.address || 'Incoming email');
+      row.labels = ['appraise-ai', marker];
+      row.assignee = ownerId;
+      return { id: row.id, key: row.key };
+    },
+    async inspect() {},
+    async arrangeTriage() {},
+  };
+  const at = Date.parse('2026-12-16T05:00:00Z');
+  const importer = makeMailIntake({
+    store: site.store,
+    jira,
+    now: () => new Date(at),
+    async enroll(args) {
+      captured = args;
+      return service('app').enrollMail({ ...args, isActive: async () => true });
+    },
+  });
+  await importer.poll({
+    projectId: '20',
+    provider: 'google',
+    mailboxId: 'test@example.invalid',
+    folder: 'INBOX',
+    connectionId: 'session-1',
+    ownerId: 'office',
+    connectedAt: at - 60000,
+    config: configAtIntake,
+    isActive: async () => true,
+    source: {
+      async listMessages() {
+        return { ids: ['m1'], nextPageToken: '' };
+      },
+      async getMessage() {
+        return {
+          id: 'm1',
+          receivedAt: new Date(at - 5000).toISOString(),
+          from: 'bank@example.invalid',
+          subject: 'Fictional instruction',
+          body,
+          attachments: [],
+        };
+      },
+    },
+  });
+  return { site, service, row, captured };
+}
+
+test('complete mail is enrolled once under the configured office owner, audited as automatic, and starts Rovo', async () => {
+  const { service, row, captured } = await setup();
+  const detail = await service('office').detail(ctx('office'), { issueId: row.id });
+  assert.equal(detail.record.data.officeOwner, 'office');
+  assert.equal(detail.record.data.intake.source, 'Email');
+  assert.equal(detail.record.data.audit[0].actor, 'Mailbox intake');
+  assert.equal(detail.mail.messageId, 'm1');
+  assert.equal(detail.mail.state, 'enrolled');
+  assert.equal(detail.record.data.casePreparation.state, 'waiting');
+  assert.ok(row.labels.includes('appraise-rovo-requested'));
+  const replay = await service('app').enrollMail({ ...captured, isActive: async () => true });
+  assert.equal(replay.existing, true);
+  await assert.rejects(
+    service('app').enrollMail({ ...captured, isActive: async () => false }),
+    /changed|active/i,
+  );
+});
+
+test('incomplete mail appears in the office queue and activity; another officer can complete it without changing the receiving owner', async () => {
+  const { service, row } = await setup('Applicant: Example');
+  const colleague = service('colleague');
+  const { rows } = await colleague.list(ctx('colleague'), {});
+  assert.equal(rows.find((r) => r.id === row.id).phase, 'Office triage');
+  const detail = await colleague.detail(ctx('colleague'), { issueId: row.id });
+  assert.equal(detail.record, null);
+  assert.equal(detail.mail.intake.applicant, 'Example');
+  assert.equal(detail.mail.intake.bank, undefined);
+  assert.equal((await service('field').list(ctx('field'), {})).rows.length, 0);
+  await assert.rejects(
+    service('field').detail(ctx('field'), { issueId: row.id }),
+    /no appraisal|office/i,
+  );
+  assert.ok(
+    (await colleague.activity(ctx('colleague'), {})).rows.some((a) => a.event.includes(row.key)),
+  );
+  assert.ok(!row.labels.includes('appraise-rovo-requested'));
+  await colleague.enroll(ctx('colleague'), {
+    issueId: row.id,
+    intake: { ...intake, source: 'Phone' },
+  });
+  const completed = await colleague.detail(ctx('colleague'), { issueId: row.id });
+  assert.equal(completed.record.data.officeOwner, 'office');
+  assert.equal(completed.record.data.audit[0].actor, 'colleague');
+  assert.equal(completed.record.data.intake.source, 'Email');
+  assert.equal(completed.mail.state, 'enrolled');
+  assert.equal(row.assignee, 'office');
+});
+
+test('a new mail issue cannot be manually enrolled during the gap before its receipt is stored', async () => {
+  const site = fixture();
+  await site.store.write('config:20', 0, config);
+  const row = site.createIssue('Received email');
+  row.labels = ['appraise-ai', 'appraise-mail-' + 'a'.repeat(64)];
+  const office = makeService(site.api('office'), site.store);
+  assert.equal((await office.detail(ctx('office'), { issueId: row.id })).mail.state, 'importing');
+  await assert.rejects(office.enroll(ctx('office'), { issueId: row.id, intake }), /import/i);
+  await assert.rejects(
+    office.enrollMail({
+      projectId: '20',
+      issueId: row.id,
+      ownerId: 'office',
+      intake,
+      isActive: async () => true,
+    }),
+    /receipt/i,
+  );
+  assert.equal(await site.store.read('case:20:' + row.id), undefined);
+});
+
+test('an ambiguous firm format routes a complete email to office triage without starting Rovo', async () => {
+  const formats = [
+    { kind: 'case', pageId: '901', requester: 'Meridian' },
+    { kind: 'case', pageId: '902', propertyType: 'Independent house' },
+  ];
+  const { service, row } = await setup(structured, { formats });
+  const detail = await service('office').detail(ctx('office'), { issueId: row.id });
+  assert.equal(detail.mail.state, 'triage');
+  assert.match(detail.mail.reasons.join(' '), /Ambiguous/);
+  assert.equal(detail.record, null);
+  assert.equal(row.labels.includes('appraise-rovo-requested'), false);
+});

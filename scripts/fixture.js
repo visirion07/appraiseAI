@@ -138,16 +138,18 @@ export function fixture() {
       },
       async align(i, job, c) {
         const row = issue(i.id);
+        const labels = new Set(row.labels);
+        labels.add('appraise-ai');
+        if (c.reportRequest?.state === 'waiting' || c.casePreparation?.state === 'waiting')
+          labels.add(DRAFT_LABEL);
+        else labels.delete(DRAFT_LABEL);
         Object.assign(row, {
           assignee: job.owner,
           assigneeName: team.find((a) => a.id === job.owner)?.name,
           statusId: job.statusId,
           statusName: STAGES[Number(job.statusId) - 1],
           due: c.intake.due,
-          labels:
-            c.reportRequest?.state === 'waiting' || c.casePreparation?.state === 'waiting'
-              ? ['appraise-ai', DRAFT_LABEL]
-              : ['appraise-ai'],
+          labels: [...labels],
         });
       },
       async clearDraftLabel(id) {

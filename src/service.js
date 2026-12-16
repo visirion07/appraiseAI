@@ -1,3 +1,5 @@
+import { recommendDispatch } from './dispatch.js';
+import { readMailProvenance, readMailSummary } from './mail-intake.js';
 import { randomUUID } from 'node:crypto';
 import { normalizeConfig, openCase, capabilities, requireThat, clean } from './model.js';
 import { applyCommand, ownerOf } from './workflow.js';
@@ -21,6 +23,9 @@ const caseKey = (issue) => 'case:' + issue.projectId + ':' + issue.id;
 const configKey = (projectId) => 'config:' + projectId;
 const awaitingCase = (c) => c.casePreparation?.state === 'waiting';
 const awaitingDraft = (c) => awaitingCase(c) || c.reportRequest?.state === 'waiting';
+const hasMailLabel = (issue) =>
+  issue.labels?.some((label) => /^appraise-mail-[a-f0-9]{64}$/.test(label));
+const importingMail = () => ({ state: 'importing', intake: {}, attachments: [], reasons: [] });
 function embeddedExhibits(c, r, doc) {
   const ids = new Set(),
     snapshot = c.submissions.find((s) => s.version === r.submission);
@@ -161,7 +166,12 @@ export function makeService(api, store, now = () => new Date()) {
     let { ws, issue, record } = await access(ctx, p);
     if (!record) {
       requireThat(ws.roles.office, 'This issue has no appraisal case.');
-      return { issue, record: null };
+      const receipt = await readMailProvenance(store, issue.projectId, issue.id);
+      return {
+        issue,
+        record: null,
+        mail: receipt || (hasMailLabel(issue) ? importingMail() : null),
+      };
     }
     ({ issue, record } = await migrateReport(ws, issue, record));
     if (!record.data.pending && awaitingDraft(record.data)) {
@@ -217,6 +227,10 @@ export function makeService(api, store, now = () => new Date()) {
       issue,
       record,
       sources,
+      mail:
+        ws.roles.office && (c.mailIntake || hasMailLabel(issue))
+          ? await readMailProvenance(store, issue.projectId, issue.id)
+          : null,
       review,
       draftCheck,
       criteria,
@@ -268,7 +282,30 @@ export function makeService(api, store, now = () => new Date()) {
         if (issue.projectId !== ctx.projectId) return null;
         const rec = await (store.summary || store.read)(caseKey(issue));
         let c = rec?.data;
-        if (!c || !permitted(c, ws.roles, ws.actor)) return null;
+        if (!c) {
+          if (!ws.roles.office) return null;
+          const mail = await readMailSummary(store, issue.projectId, issue.id);
+          if (!mail && !hasMailLabel(issue)) return null;
+          return {
+            id: issue.id,
+            key: issue.key,
+            address: mail?.intake.address || issue.summary,
+            bank: mail?.intake.bank || '',
+            status: 'New request',
+            phase: mail?.state === 'triage' ? 'Office triage' : 'Importing email',
+            assignee: issue.assignee,
+            assigneeName: issue.assigneeName,
+            open: 0,
+            audit: mail?.receivedAt
+              ? {
+                  actor: 'Mailbox intake',
+                  event: 'Valuation email received',
+                  time: mail.receivedAt,
+                }
+              : null,
+          };
+        }
+        if (!permitted(c, ws.roles, ws.actor)) return null;
         if (needsReportRequest(c) && canReviewReport(c, ws.roles, ws.actor)) {
           // Summary records omit immutable submissions and earlier audit pages.
           const result = await migrateReport(ws, issue, await store.read(caseKey(issue)));
@@ -304,6 +341,23 @@ export function makeService(api, store, now = () => new Date()) {
     );
     return { rows: rows.filter(Boolean), cursor: page.cursor || '' };
   }
+  async function dispatchRecommendation(ctx, p) {
+    const { ws, record } = await access(ctx, p, true);
+    requireThat(
+      ws.roles.office && record?.data.status === 'New request',
+      'An office user can request a recommendation on a new valuation.',
+    );
+    revision(record, p.revision);
+    return {
+      ...(await recommendDispatch(
+        ws.config,
+        p.territory ?? record.data.intake.territory,
+        now(),
+        api.workload,
+      )),
+      configRevision: ws.configRevision,
+    };
+  }
   async function workload(ctx, p) {
     const ws = await workspace(ctx);
     requireThat(
@@ -317,7 +371,8 @@ export function makeService(api, store, now = () => new Date()) {
     const histories = await Promise.all(
       page.rows.map(async (row) => {
         const { issue, record } = await access(ctx, { issueId: row.id });
-        return record.data.audit.map((a, index) => ({
+        const events = record?.data.audit || (row.audit ? [row.audit] : []);
+        return events.map((a, index) => ({
           ...a,
           id: issue.id + '-' + index,
           event: issue.key + ' · ' + a.event,
@@ -608,22 +663,100 @@ export function makeService(api, store, now = () => new Date()) {
       return false;
     }
   }
+  async function prepareEnrollment(config, issue, intake, owner, actor, fromMail) {
+    requireThat(issue.typeId === config.workType, 'Choose the configured valuation work type.');
+    const time = now().toISOString();
+    const data = openCase(intake, config, issue, owner, time);
+    if (fromMail) {
+      data.mailIntake = true;
+      data.audit[0] = { actor, time, event: 'Valuation opened from incoming email' };
+    }
+    Object.assign(data, await pinFormats(api, config.formats, data.intake));
+    data.casePreparation = {
+      state: 'waiting',
+      reference: data.key + '/case-v1',
+      time,
+      questions: [],
+    };
+    data.pending = pending(data, config);
+    return data;
+  }
   async function enroll(ctx, p) {
     const { ws, issue, record } = await access(ctx, p, true);
     requireThat(ws.roles.office, 'An office user opens valuation cases.');
     if (record) return { id: issue.id, existing: true };
-    requireThat(issue.typeId === ws.config.workType, 'Choose the configured valuation work type.');
-    const data = openCase(p.intake, ws.config, issue, ws.actor, now().toISOString());
-    Object.assign(data, await pinFormats(api, ws.config.formats, data.intake));
-    data.casePreparation = {
-      state: 'waiting',
-      reference: data.key + '/case-v1',
-      time: now().toISOString(),
-      questions: [],
-    };
-    data.pending = pending(data, ws.config);
+    const mail = await readMailSummary(store, issue.projectId, issue.id);
+    requireThat(
+      !(mail || hasMailLabel(issue)) || mail?.state === 'triage',
+      'The email and its original attachments are still importing. Refresh before completing intake.',
+    );
+    const owner =
+      mail && ws.config.offices.includes(mail.officeOwner) ? mail.officeOwner : ws.actor;
+    const intake = mail ? { ...p.intake, source: 'Email' } : p.intake;
+    const data = await prepareEnrollment(ws.config, issue, intake, owner, ws.actor, !!mail);
     await store.write(caseKey(issue), 0, data);
     await syncRecord(issue, { revision: 1, data });
+    return { id: issue.id };
+  }
+  // Scheduled enrollment uses the installation's app client and the office owner stored with the receipt.
+  // This method is never registered as a public resolver.
+  async function enrollMail({ projectId, issueId, ownerId, isActive }) {
+    async function checkConnection() {
+      if (typeof isActive !== 'function' || !(await isActive())) {
+        const error = new Error('The mailbox connection or office owner changed.');
+        error.inactive = true;
+        throw error;
+      }
+    }
+    await checkConnection();
+    requireThat(/^\d+$/.test(projectId) && /^\d+$/.test(issueId), 'Select a valid mail issue.');
+    const [issue, cfg, mail] = await Promise.all([
+      api.issue(issueId),
+      store.read(configKey(projectId)),
+      readMailSummary(store, projectId, issueId),
+    ]);
+    const config = cfg?.data;
+    requireThat(
+      issue.projectId === projectId &&
+        mail &&
+        mail.issueKey === issue.key &&
+        mail.officeOwner === ownerId &&
+        issue.labels?.includes(mail.marker),
+      'The email receipt does not match this Jira issue.',
+    );
+    if (!config?.offices.includes(ownerId) || issue.typeId !== config.workType)
+      return { triageReason: 'Confirm the configured office owner and valuation work type.' };
+    const existing = await store.read(caseKey(issue));
+    if (existing) {
+      if (
+        existing.data.pending &&
+        existing.data.mailIntake &&
+        !existing.data.fieldOwner &&
+        existing.data.status === 'New request'
+      ) {
+        await checkConnection();
+        requireThat(await syncRecord(issue, existing), 'Retry the pending Jira mail enrollment.');
+      }
+      return { id: issue.id, existing: true };
+    }
+    requireThat(mail.state === 'importing', 'A pending email receipt is required.');
+    if (issue.assignee !== ownerId || !config.types.includes(mail.intake.type))
+      return { triageReason: 'Confirm the office assignment and enabled property type.' };
+    let data;
+    try {
+      data = await prepareEnrollment(config, issue, mail.intake, ownerId, 'Mailbox intake', true);
+    } catch (error) {
+      if (error.formatNeedsReview || [400, 403, 404].includes(error.status))
+        return { triageReason: 'Review the configured document formats. ' + error.message };
+      throw error;
+    }
+    await checkConnection();
+    await store.write(caseKey(issue), 0, data);
+    await checkConnection();
+    requireThat(
+      await syncRecord(issue, { revision: 1, data }),
+      'Retry the pending Jira mail enrollment.',
+    );
     return { id: issue.id };
   }
   async function change(ctx, p) {
@@ -670,6 +803,23 @@ export function makeService(api, store, now = () => new Date()) {
         !awaitingCase(c),
         'Rovo is preparing the field case document. Assign the inspection when it is ready.',
       );
+    if (p.command === 'assign' && p.args?.dispatchMode === 'recommended') {
+      requireThat(ws.roles.office, 'Office permission required.');
+      requireThat(
+        ws.configRevision === p.args.dispatchConfigRevision,
+        'The roster changed. Refresh before assigning.',
+      );
+      const result = await recommendDispatch(
+        ws.config,
+        p.args.territory ?? c.intake.territory,
+        now(),
+        api.workload,
+      );
+      requireThat(
+        result.recommendedId && result.recommendedId === p.args.accountId,
+        'Recommendation changed. Refresh or choose manually.',
+      );
+    }
     if (p.command === 'retryCasePreparation') {
       requireThat(
         canReviewReport(c, ws.roles, ws.actor) && awaitingCase(c) && c.status === 'New request',
@@ -832,6 +982,10 @@ export function makeService(api, store, now = () => new Date()) {
       !ws.config || Object.values(ws.roles).some(Boolean),
       'Ask your project administrator to assign an appraisal role.',
     );
+    if (ws.config?.dispatch && !ws.roles.office) {
+      const { dispatch, ...config } = ws.config;
+      return { ...ws, config };
+    }
     return ws;
   }
   return {
@@ -843,7 +997,9 @@ export function makeService(api, store, now = () => new Date()) {
     list,
     activity,
     workload,
+    dispatchRecommendation,
     enroll,
+    enrollMail,
     change,
     authorizeReportParts,
     authorizeUpload,

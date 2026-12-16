@@ -2,6 +2,16 @@
 
 The Jira project page is the firm’s work queue. Each property ticket holds one accepted inspection and its officer’s working report. The current stages are New request, Assigned, Data collection, Report review, Submitted and Closed.
 
+## Current status · 16 December 2026
+
+| Milestone | Delivery and outstanding acceptance |
+| --- | --- |
+| 1–4 · Firm formats, field case, inspection, officer report | Implemented. VAL-7 exercised both Rovo drafting steps, mandatory field checks and saved rich-text edits on the development site. |
+| 5 · Installation and live handoff | Jira and Confluence installation checks passed. A second Jira member is registered as a field executive. Rovo prepared the fictional [VAL-9](https://one-atlas-fjtu.atlassian.net/browse/VAL-9) brief and the native Jira assignee changed to that field executive. Their own signed-in acceptance and submission, followed by the officer reviewing the returned ticket, remain open. The hosted VAL-2 panel retrieved the filed report link. Saving that file from hosted Jira remains an open check at the project owner’s request. |
+| 6 · Mailbox intake | Deployed for Gmail and Microsoft 365. The VAL Mailbox page shows its OAuth callback. Its connection is off and its Office intake list is empty. Automated tests cover recipient filtering, duplicate polls, attachment recovery, office triage and disconnect. A live email-to-ticket check still requires an office assignee, Google client credentials, mailbox-owner consent and a new message. |
+| 7 · Assisted dispatch | Deployed. The VAL administrator can see both field executives and the territory and shift settings. Browser tests cover defining coverage, accepting a recommendation, returning an assignment and overriding the next recommendation. VAL has yet to enter its real territories and working hours. |
+| 8 · Bank-issued Word files | **Deferred · low priority.** Revisit when a firm requests delivery on an original bank-issued Word file. |
+
 ## Milestones and acceptance tests
 
 | Milestone | Acceptance criteria |
@@ -18,6 +28,10 @@ For Codegeist, the project targets Apps for Specialized Industries. Judge instal
 
 ## Verification state
 
+### Mailbox and dispatch release on the development site
+
+On 16 December, development version 3.0.0 was deployed and installed on Jira and Confluence. All 148 unit and integration tests, 13 browser tests and three cloud installation checks passed. Cloud verification confirmed the five-minute mailbox schedule, the OAuth callback and the active connection index. The local mailbox demo processed two messages into two office-owned issues. A repeat poll created no additional tickets or originals. [Development workspace](https://one-atlas-fjtu.atlassian.net/jira/software/projects/VAL/apps/27484213-a3e7-4186-aac2-54d8b586a32f/8fd966dd-ecf3-4bc6-a167-35e2be2d8e0b) · [Mailbox setup](README.md#connect-a-mailbox)
+
 ### Firm format release on the development site
 
 The firm-format pipeline first deployed as development version 2.11.0 on 14 December 2026. The same sibling Forge checkout delivered 2.13.0 with the picker and format-date fixes. All three installation checks passed on 2.13.0. Jira and Confluence share the current release, both Rovo skills are attached to the Appraisal Report Agent, and Forge’s storage index is active. The live Jira Automation rule is enabled with the two-stage prompt.
@@ -33,7 +47,7 @@ The administrator registered the Juniper field and officer formats in the existi
 
 VAL-7’s accepted visit-date field is blank. Its working report identifies the inspection date and effective valuation date as pending. It also leaves the officer’s rate adoption and conclusion open.
 
-On the second practice case, the embedded date picker retained the visit date of 14 December 2026 after saving and reloading the Jira work item. VAL-8 is in **Data collection** with eleven classified originals. Its last check identified **Roof access** as the one outstanding required answer and disabled **Check data** until a change. The Report tab told the executive that a draft would appear after submission. [Open the unsubmitted field case](https://one-atlas-fjtu.atlassian.net/browse/VAL-8)
+On the second practice case, the embedded date picker retained the visit date of 14 December 2026 after saving and reloading the Jira work item. At that point VAL-8 was in **Data collection** with eleven classified originals. Its last check identified **Roof access** as the one outstanding required answer and disabled **Check data** until a change. The Report tab told the executive that a draft would appear after submission. On 16 December the executive submitted the checked case document and Rovo prepared report v1. Jira moved to **Report review**. [Open VAL-8](https://one-atlas-fjtu.atlassian.net/browse/VAL-8)
 
 On the accepted VAL-5 case, the live Valuation Context Agent retrieved both skill names from the knowledge action, cited the accepted 1,450 sq ft across its 800 and 650 sq ft floors, and identified rate adoption and method selection as officer decisions. [VAL-5](https://one-atlas-fjtu.atlassian.net/browse/VAL-5)
 
@@ -67,12 +81,12 @@ On 13 December 2026, **appraise.ai 2.5.0** passed Forge lint and deployed to dev
 
 The development-site run used one authorized participant for the field and office roles. Verifying access with separate real Atlassian accounts remains open for milestone 5. The browser suite exercises distinct accounts locally. The live upload check used Jira's attachment picker and the app's classification controls. The direct field upload control is covered by the local browser and adapter tests. The in-app browser exposed the archived report link but could not confirm a file saved from the hosted iframe. Local Chrome downloaded and parsed the approved PDF. A second browser check reopened the closed case in a sandboxed cross-origin iframe and confirmed the archived download matched the approved bytes.
 
-## Follow-on milestones from the concept brief
+## Mailbox intake, assisted dispatch and deferred Word delivery
 
 | Milestone | Acceptance criteria |
 | --- | --- |
-| 6 · Mailbox intake | A firm administrator connects a chosen Google or Microsoft mailbox with OAuth. Polling a window twice creates one Jira case per eligible message, preserves attachment provenance and resumes from the last successful cursor. Unclassified requests reach office triage. Revoking access stops ingestion. |
+| 6 · Mailbox intake | A firm administrator connects a chosen Google or Microsoft mailbox with OAuth. Polling a window twice creates one Jira case per eligible message, preserves attachment provenance and resumes from the last successful cursor. The configured office user receives the new Jira ticket. Unclassified requests reach office triage. A Gmail +tag route checks the actual delivered recipient. Revoking access stops ingestion. |
 | 7 · Assisted dispatch | The firm records each executive's territory and shift. Dispatch proposes an eligible person with a reason and visible workload. The office can override the proposal. A decline returns the assignment to the office and the third decline escalates it. |
-| 8 · Original Word masters | For a client that requires delivery on an issued Word master, verify that the supplied edition, original layout, repeated rows and required signatory fields survive a DOCX round trip. Confluence format selection and editable Jira reports are covered by milestones 1–4. |
+| 8 · Original Word masters · deferred, low priority | For a client that requires delivery on an issued Word master, verify that the supplied edition, original layout, repeated rows and required signatory fields survive a DOCX round trip. Confluence format selection and editable Jira reports are covered by milestones 1–4. |
 
-The earlier intake workflow captured a request channel and supported an externally prepared report. Mailbox ingestion, territory scheduling and exact Word-master delivery remain separate from the current Jira and Confluence workflow.
+Manual and email intake both use the project’s existing case workflow. Mailbox setup and the dispatch roster are documented in [README.md](README.md#connect-a-mailbox).

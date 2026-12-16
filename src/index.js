@@ -6,8 +6,10 @@ import { makeService } from './service.js';
 import { store } from './store.js';
 import { readAgentContext } from './agent.js';
 import { jiraKey, requireThat } from './model.js';
+import { mailboxMethods, mailboxResolver } from './mail-runtime.js';
 
 const methods = [
+  ...mailboxMethods,
   'workspace',
   'catalog',
   'configure',
@@ -15,6 +17,7 @@ const methods = [
   'list',
   'activity',
   'workload',
+  'dispatchRecommendation',
   'detail',
   'enroll',
   'change',
@@ -36,6 +39,9 @@ for (const method of methods)
     const service = makeService(makeAtlassian(), store);
     try {
       let input = payload || {};
+      if (mailboxMethods.includes(method)) {
+        return { ok: true, data: await mailboxResolver(method, ctx, input) };
+      }
       if (method === 'stageReportPart')
         return {
           ok: true,
@@ -74,7 +80,8 @@ async function automationCase(payload, context, method) {
 export const reportInput = (payload, context) =>
   automationCase(payload, context, 'reportAgentInput');
 export const draftingTask = (payload, context) => automationCase(payload, context, 'draftingTask');
-export const knowledgeAction = (payload, context) => automationCase(payload, context, 'agentKnowledge');
+export const knowledgeAction = (payload, context) =>
+  automationCase(payload, context, 'agentKnowledge');
 export async function reportResult(payload, context) {
   try {
     await automationCase(payload, context, 'receiveAgentReport');

@@ -178,10 +178,21 @@ export function readFormat(page, kind) {
   };
 }
 export async function pinFormats(api, rules, intake) {
+  // Selection and document validation need office attention. A failed API read can be retried.
+  function validated(read) {
+    try {
+      return read();
+    } catch (error) {
+      error.formatNeedsReview = true;
+      throw error;
+    }
+  }
   const [caseFormat, reportFormat] = await Promise.all(
     ['case', 'report'].map(async (kind) => {
-      const rule = selectFormat(rules, kind, intake);
-      return rule ? readFormat(await api.page(rule.pageId), kind) : null;
+      const rule = validated(() => selectFormat(rules, kind, intake));
+      if (!rule) return null;
+      const page = await api.page(rule.pageId);
+      return validated(() => readFormat(page, kind));
     }),
   );
   return { caseFormat, reportFormat };

@@ -44,6 +44,10 @@ test('appraise.ai cloud installation', async (t) => {
       );
       assert.equal(modules.get('valuation-workspace')?.properties.resolver.function, 'resolver');
       assert.equal(modules.get('valuation-case')?.properties.resolver.function, 'resolver');
+      assert.equal(modules.get('mailbox-callback')?.properties.function, 'mailbox-callback-fn');
+      assert.equal(modules.get('mailbox-callback')?.properties.response?.type, 'static');
+      assert.equal(modules.get('mailbox-schedule')?.properties.function, 'mailbox-poll-fn');
+      assert.equal(modules.get('mailbox-schedule')?.properties.interval, 'fiveMinute');
       assert.ok(
         modules.get('valuation-context-agent')?.properties.actions.includes('appraisal-context'),
       );
@@ -67,6 +71,8 @@ test('appraise.ai cloud installation', async (t) => {
         'index.reportResult',
         'index.draftingTask',
         'index.knowledgeAction',
+        'mail-runtime.mailCallback',
+        'mail-runtime.pollMailboxes',
       ]) {
         assert.ok(
           release.functions.some((fn) => fn.handler === handler && fn.runtimeName === 'nodejs24.x'),
@@ -92,6 +98,13 @@ test('appraise.ai cloud installation', async (t) => {
           index.range === 'key (data key)' &&
           index.indexStatus === 'ACTIVE',
       ),
+    );
+    assert.ok(
+      indexes.some((index) =>
+        index.entityName === 'mailbox-project' && index.indexName === 'by-connection' &&
+        index.partition === 'state' && index.range === 'projectId' && index.indexStatus === 'ACTIVE',
+      ),
+      'The active mailbox connection index is required for scheduled intake.',
     );
   });
 });

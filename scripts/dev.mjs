@@ -7,13 +7,49 @@ import { fixture, team } from './fixture.js';
 import { makeService } from '../src/service.js';
 import { seedPreview } from './seed-preview.js';
 import { seedFirmDemo } from './seed-firm-demo.js';
+import { mailboxMethods } from '../src/mail-control.js';
+import { makePreviewMailbox } from './preview-mail.js';
+
+async function draftInPreview(site, issueId) {
+  if (!site.issues.get(issueId)?.labels.includes('appraise-rovo-requested')) return;
+  const officer = makeService(site.api('office'), site.store);
+  const connection = { projectId: '20', accountId: 'office' };
+  const input = await officer.draftingTask(connection, { issueId });
+  const report = input.task === 'valuation-report';
+  const summary = report
+    ? 'Local preview draft. The accepted inspection records ' +
+      input.inspection.area +
+      ' ' +
+      input.inspection.unit +
+      ' by ' +
+      input.inspection.basis +
+      '. ' +
+      input.inspection.deviations
+    : '';
+  const result = report
+    ? { summary, sections: { [input.sectionHeadings[0]]: summary } }
+    : {
+        instructions: 'Check the intake, property identity, available originals and measured area.',
+        questions: [],
+      };
+  await officer.receiveAgentReport(connection, {
+    issueId,
+    response: input.draftReference + '\n' + JSON.stringify(result),
+  });
+}
 
 export async function startPreview(port = 0, seed = false) {
   const folder = await bundle(true),
     site = fixture();
   const issueId =
     seed === 'firm' ? await seedFirmDemo(site) : seed ? await seedPreview(site) : null;
-  const casePath = issueId ? '/?issue=' + issueId + (seed === 'firm' ? '&as=office' : '') : '/';
+  const mailbox = makePreviewMailbox(site, seed === 'mail', draftInPreview);
+  const casePath =
+    seed === 'mail'
+      ? '/?workspace=1&as=admin'
+      : issueId
+        ? '/?issue=' + issueId + (seed === 'firm' ? '&as=office' : '')
+        : '/';
   const mimes = {
     'index.html': 'text/html',
     'workspace.js': 'text/javascript',
@@ -80,6 +116,8 @@ export async function startPreview(port = 0, seed = false) {
         if (action === 'nativeCreate') {
           if (!['admin', 'office'].includes(actor)) throw Error('Office access required.');
           data = site.createIssue(p.summary).id;
+        } else if (mailboxMethods.includes(action)) {
+          data = await mailbox.resolve(action, ctx, p);
         } else if (action === 'sampleEvidence') {
           const d = await svc.detail(ctx, p);
           if (actor !== d.record.data.fieldOwner) throw Error('Assigned field user required.');
@@ -87,42 +125,17 @@ export async function startPreview(port = 0, seed = false) {
         } else {
           if (
             !Object.hasOwn(svc, action) ||
-            ['reportAgentInput', 'draftingTask', 'agentKnowledge', 'receiveAgentReport'].includes(
-              action,
-            )
+            [
+              'enrollMail',
+              'reportAgentInput',
+              'draftingTask',
+              'agentKnowledge',
+              'receiveAgentReport',
+            ].includes(action)
           )
             throw Error('Unknown preview action.');
           data = await svc[action](ctx, p);
-          if (
-            ['change', 'enroll'].includes(action) &&
-            site.issues.get(p.issueId)?.labels.includes('appraise-rovo-requested')
-          ) {
-            const officer = makeService(site.api('office'), site.store);
-            const connection = { projectId: '20', accountId: 'office' };
-            const input = await officer.draftingTask(connection, p);
-            const report = input.task === 'valuation-report';
-            const summary = report
-              ? 'Local preview draft. The accepted inspection records ' +
-                input.inspection.area +
-                ' ' +
-                input.inspection.unit +
-                ' by ' +
-                input.inspection.basis +
-                '. ' +
-                input.inspection.deviations
-              : '';
-            const result = report
-              ? { summary, sections: { [input.sectionHeadings[0]]: summary } }
-              : {
-                  instructions:
-                    'Check the intake, property identity, available originals and measured area.',
-                  questions: [],
-                };
-            await officer.receiveAgentReport(connection, {
-              issueId: p.issueId,
-              response: input.draftReference + '\n' + JSON.stringify(result),
-            });
-          }
+          if (['change', 'enroll'].includes(action)) await draftInPreview(site, p.issueId);
         }
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify({ ok: true, data }));
@@ -198,7 +211,15 @@ export async function startPreview(port = 0, seed = false) {
   return { server, url, caseUrl: url + casePath };
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const seed = process.argv.includes('--firm-demo') ? 'firm' : process.argv.includes('--demo');
+  const seed = process.argv.includes('--mail-demo')
+    ? 'mail'
+    : process.argv.includes('--firm-demo')
+      ? 'firm'
+      : process.argv.includes('--demo');
   const { caseUrl } = await startPreview(Number(process.env.PORT || 4173), seed);
   console.log('Fictional appraisal workspace at ' + caseUrl);
+  if (seed === 'mail')
+    console.log(
+      'Open Mailbox and select Poll now twice to import two fictional valuation requests.',
+    );
 }

@@ -4,7 +4,7 @@ The Jira work item holds one property inspection, one accepted case document and
 
 | Jira stage | What the team does |
 | --- | --- |
-| New request | The office enters the engagement. The app selects and pins the applicable formats. Rovo prepares the visit brief. |
+| New request | The office enters the engagement, or a connected mailbox creates the office-owned ticket. Unclassified emails await office triage. Enrollment pins the applicable formats. Rovo prepares the visit brief. |
 | Assigned | The office dispatches the brief. The assigned executive accepts the inspection or returns it with a reason. |
 | Data collection | The executive records the visit, measurements and source register. **Check data** runs deterministic checks. A pass enables **Submit** for that revision. |
 | Report review | A successful submission locks one accepted inspection. Rovo prepares the working report. The reviewing officer edits it and selects **Submit report**. |
@@ -13,7 +13,9 @@ The Jira work item holds one property inspection, one accepted case document and
 
 Open **VAL-7 → Appraisal case → Report** in the private development project to try the officer’s working document. On this fictional case, Rovo read the two Juniper formats, the executive supplied the required roof-access observation, and the officer saved edits to a heading and a table cell. The issue is in **Report review**. [Open VAL-7](https://one-atlas-fjtu.atlassian.net/browse/VAL-7) · [Firm’s field format](https://one-atlas-fjtu.atlassian.net/wiki/spaces/AADK/pages/4030478) · [Firm’s report format](https://one-atlas-fjtu.atlassian.net/wiki/spaces/AADK/pages/4194305) · [Open the Forge workspace](https://one-atlas-fjtu.atlassian.net/jira/software/projects/VAL/apps/27484213-a3e7-4186-aac2-54d8b586a32f/8fd966dd-ecf3-4bc6-a167-35e2be2d8e0b)
 
-Open **VAL-8 → Appraisal case → Case document** to try the field stage. It is in **Data collection** with eleven fictional exhibits and one outstanding required answer. In **6 Documents and observations**, fill in **Roof access** and choose **Check data**. A pass makes **Submit** available. Submitting advances this practice case to officer review. [Open VAL-8](https://one-atlas-fjtu.atlassian.net/browse/VAL-8)
+On 16 December, the field executive submitted VAL-8 after supplying **Roof access** and passing **Check data**. Rovo prepared report v1 and Jira moved to **Report review**. [Open VAL-8](https://one-atlas-fjtu.atlassian.net/browse/VAL-8)
+
+The separate-account handoff uses VAL-9. Rovo prepared the field brief, then the office assigned the native Jira ticket to a second field executive. That person can open **Appraisal case → Overview → Accept and start inspection**. After their checked submission, the officer receives the ticket in **Report review**. [Open VAL-9](https://one-atlas-fjtu.atlassian.net/browse/VAL-9)
 
 ## Run on a laptop
 
@@ -35,6 +37,8 @@ npm run dev -- --firm-demo
 ```
 
 The printed local URL opens **VAL-7 → Report** as the office reviewer. The source copies match the Juniper field format (4030478) and officer report format (4194305) published for **Meridian Bank / Format pipeline demo**. The field executive accepted roof access via the internal stair and recorded 1,450 sq ft against a 1,320 sq ft historical example. Inspect **Case document** for the checked answer, two written originals and ten fictional photos. In **Report**, edit a populated cell, save, reopen and compare the draft PDF. This fixture runs both real application drafting requests and their receivers against explicitly simulated Rovo responses. All data stays on the loopback preview. [Fictional evidence and source formats](scripts/fixtures/juniper/README.md)
+
+To exercise mailbox intake locally, run `npm run dev -- --mail-demo`, open the printed workspace URL, choose **Mailbox** and select **Poll now** twice. In **Summary**, one fictional email has become a valuation with its original attachment and a prepared field brief. The other awaits **Office triage**. A third poll reuses the same tickets and originals. This mode uses in-memory providers and simulated Rovo. Standard local preview keeps the mailbox disconnected.
 
 The browser test uses installed Chrome or Chromium. Set `CHROME_PATH` to the executable if it is outside the locations detected by the test. `npm run verify` runs the automated checks, builds the production Custom UI and validates the manifest and backend exports. The real Jira build uses the Forge bridge and the caller's Atlassian identity.
 
@@ -121,6 +125,51 @@ The comparison checks the property identifier, area type, unit and measurement m
 6. Use **Get report PDF** to download the filed version. Record the delivery recipient, channel and reference after a delivery takes place. Verify delivery and close the case. Confirm that the same PDF downloads after closure.
 
 For judge distribution, verify an installation on a second site, deploy the approved release to production and enable sharing in the developer console. Record the working cloud flow in a public YouTube demo under five minutes. [Forge distribution](https://developer.atlassian.com/platform/forge/distribute-your-apps/#start-sharing-your-app) · [Codegeist submission rules](https://codegeist2026.devpost.com/rules)
+
+## Connect a mailbox
+
+1. **Office intake** lists the people in this Jira project who receive new valuations and assign field visits. In **Configuration → Team permissions**, use **Add me** under **Office intake** to include yourself, or find a colleague and choose **Add selected**. Choose **7 Test and activate → Test and activate** to save. In **Valuation workspace → Mailbox**, pick the person who should own tickets created from this mailbox.
+2. Register a web OAuth client for the provider. Enable the Gmail API for Google. For Microsoft, register a web app with delegated `Mail.Read`, `User.Read` and `offline_access`. Copy **OAuth redirect URL** from the project's Mailbox tab into the provider registration. Each installation and environment has its own callback. [Google web OAuth](https://developers.google.com/identity/protocols/oauth2/web-server) · [Microsoft authorization code flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow)
+3. Set `APPRAISE_GOOGLE_CLIENT_ID` and encrypted `APPRAISE_GOOGLE_CLIENT_SECRET`, or `APPRAISE_MICROSOFT_CLIENT_ID` and encrypted `APPRAISE_MICROSOFT_CLIENT_SECRET`, in the Forge environment and redeploy. Microsoft uses the common endpoint by default. A single-tenant registration may set `APPRAISE_MICROSOFT_TENANT` to its tenant ID. Use the provider's test users and consent configuration for a development OAuth client. [Forge environment variables](https://developer.atlassian.com/platform/forge/environments-and-versions/)
+4. Select a Gmail label ID, an exact Gmail recipient such as `firm+valuation-test@gmail.com`, or a Microsoft folder ID. Select **Connect mailbox** and complete the provider consent. For a plus-address, sign in as its parent Gmail account. Google grants read-only mailbox access and the app checks the delivered recipient before importing the message. [Gmail address variations](https://support.google.com/a/users/answer/9282734?hl=en)
+5. New messages in the chosen scope create tickets assigned to the configured office user. Polling starts at connection time. A scheduled worker runs every five minutes. **Poll now** processes a small batch. Use **Disconnect mailbox** to stop intake and remove the stored grant. A receipt awaiting Jira confirmation shows the specific issue label or attachment filename to check before authorizing a retry.
+
+### Set up Gmail for a development site
+
+1. In Google Cloud, select the project that will own the integration and enable the **Gmail API**. Under **Google Auth Platform → Branding**, choose **Get started** if prompted, enter the app name and supply a support and contact email. [Gmail API in Google Cloud](https://console.cloud.google.com/apis/library/gmail.googleapis.com)
+2. Under **Audience**, choose **External**, keep the app in **Testing**, and add the mailbox owner's primary Google address as a test user. In **Data Access → Add or remove scopes**, add `https://www.googleapis.com/auth/gmail.readonly`. [Google consent setup](https://developers.google.com/workspace/guides/configure-oauth-consent)
+3. In **Clients → Create client**, choose **Web application**. Under **Authorized redirect URIs**, paste the exact **OAuth redirect URL** shown in the Jira project's **Mailbox** screen. Create the client and keep the client ID and secret available locally. [Gmail web authorization](https://developers.google.com/workspace/gmail/api/auth/web-server)
+4. In the Forge app directory, run the commands below. The first two prompt for the values privately. The development deployment applies them. [Forge environment variables](https://developer.atlassian.com/platform/forge/cli-reference/variables-set/)
+
+```sh
+forge variables set -e development --encrypt APPRAISE_GOOGLE_CLIENT_ID
+forge variables set -e development --encrypt APPRAISE_GOOGLE_CLIENT_SECRET
+forge deploy -e development
+```
+
+5. In **Mailbox**, refresh the status, choose **Google Gmail** and select the **Office assignee**. For a tagged test address, choose **Gmail source → Recipient address**, enter the full tagged address, and select **Connect mailbox**. Grant read-only access as the parent Google account. The app checks the delivered recipient before retrieving a matching email body. Send a new fictional request to the tag after consent, choose **Poll now**, then open **Summary** to see the office-owned ticket.
+
+Google's **External / Testing** client grants seven days of access for this scope. To continue a development test after expiry, disconnect and reconnect the mailbox. [Google test-user access](https://support.google.com/cloud/answer/15549945?hl=en)
+
+### Send a test valuation request
+
+Include these labelled fields in the message body for automatic enrollment.
+
+```text
+Requester: Meridian Bank
+Applicant: Fictional Homeowner
+Property address: 42 Example Road
+Property ID: Example / Plot 42
+Property type: Independent house
+Purpose: Mortgage valuation
+Inspection territory: Jaipur West
+```
+
+Requester, applicant, address, property ID, an enabled property type and purpose are required for automatic enrollment. Territory is optional. The worker creates the ticket, copies supported original attachments to Jira, records their provenance, and starts Rovo's field case preparation. An incomplete request appears in the office queue as **New request · Office triage**. The office confirms the missing particulars on that same ticket. Unsupported originals and individual files above 10 MiB are identified for office review. Retries reuse the saved provider message and Jira receipts.
+
+## Configure assisted dispatch
+
+In **Configuration → Team permissions**, open **Field territories and shifts**. Set the firm's time zone and each field executive's territories, working days and local hours. **Test and activate** saves the roster. Enter **Inspection territory** on the valuation or at dispatch. The app checks matching executives who are currently on shift and compares their visible Teamwork Graph workloads. The recommendation explains the selection and identifies incomplete or unavailable workloads. The office can choose another configured executive. Jira rechecks a recommended selection when the office assigns it. A decline returns the ticket to the office, and the third decline flags the case for intervention.
 
 ## Implementation
 

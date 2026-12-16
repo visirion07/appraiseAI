@@ -110,6 +110,7 @@ export const INTAKE = {
   contact: 'Contact',
   propertyId: 'Property identifier',
   address: 'Property address',
+  territory: 'Inspection territory',
   type: 'Property type',
   requesterPropertyType: 'Property type on requester instruction',
   reportType: 'Valuation family',
@@ -167,6 +168,66 @@ function strings(input, max = 75) {
   requireThat(Array.isArray(input) && input.length <= max, 'Check the number of selected entries.');
   return [...new Set(input.map((x) => required(x, 'a selection', 160)))];
 }
+export function territoryName(value) {
+  return clean(value, 80).normalize('NFC').replace(/\s+/g, ' ');
+}
+export function dispatchTerritories(config) {
+  const unique = new Map();
+  for (const profile of config.dispatch?.profiles || []) {
+    for (const name of profile.territories) {
+      const key = name.toLowerCase();
+      if (!unique.has(key)) unique.set(key, name);
+    }
+  }
+  return [...unique.values()].sort((a, b) => a.localeCompare(b));
+}
+function normalizeDispatch(raw, fieldTeam) {
+  const timeZone = required(raw.timeZone, 'the dispatch time zone', 80);
+  try {
+    new Intl.DateTimeFormat('en', { timeZone });
+  } catch {
+    throw Error('Enter a valid IANA time zone, such as Asia/Kolkata.');
+  }
+  requireThat(/^[A-Za-z]/.test(timeZone), 'Enter a named IANA time zone.');
+  requireThat(
+    Array.isArray(raw.profiles) && raw.profiles.length <= fieldTeam.length,
+    'Use at most one dispatch profile per configured field executive.',
+  );
+  const seen = new Set();
+  const profiles = raw.profiles.map((profile) => {
+    const accountId = profile?.accountId;
+    requireThat(fieldTeam.includes(accountId), 'Select a configured field executive.');
+    requireThat(!seen.has(accountId), 'Use one dispatch profile per field executive.');
+    seen.add(accountId);
+    requireThat(
+      Array.isArray(profile.territories) && profile.territories.length <= 75,
+      'Check the territory list for this executive.',
+    );
+    const names = profile.territories.map(territoryName).filter(Boolean);
+    const territories = names.filter(
+      (n, i) => names.findIndex((s) => s.toLowerCase() === n.toLowerCase()) === i,
+    );
+    requireThat(territories.length, 'Enter the territories this executive covers.');
+    requireThat(
+      Array.isArray(profile.days) &&
+        profile.days.length > 0 &&
+        profile.days.length <= 7 &&
+        profile.days.every((d) => Number.isInteger(d) && d >= 1 && d <= 7),
+      'Select the weekdays on which the shift starts.',
+    );
+    const days = [...new Set(profile.days)].sort((a, b) => a - b);
+    const allDay = profile.allDay === true;
+    const start = allDay ? '' : clean(profile.start, 5);
+    const end = allDay ? '' : clean(profile.end, 5);
+    const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+    requireThat(
+      allDay || (clock.test(start) && clock.test(end) && start !== end),
+      'Enter separate shift start and end times or choose All day.',
+    );
+    return { accountId, territories, days, allDay, start, end };
+  });
+  return { timeZone, profiles };
+}
 export function normalizeConfig(raw, meta) {
   const firm = required(raw.firm, 'a firm name', 120);
   const bank = required(raw.bank, 'a requester profile', 160);
@@ -195,6 +256,7 @@ export function normalizeConfig(raw, meta) {
   for (const name of ['offices', 'fieldTeam', 'reviewers', 'approvers'])
     result[name] = strings(raw[name] || []);
   requireThat(result.fieldTeam.length, 'Add at least one field executive.');
+  if (raw.dispatch) result.dispatch = normalizeDispatch(raw.dispatch, result.fieldTeam);
   for (const name of ['sopPage', 'bankPage']) {
     result[name] = clean(raw[name], 32);
     requireThat(!result[name] || /^\d+$/.test(result[name]), 'Enter a numeric Confluence page ID.');
@@ -244,6 +306,7 @@ export function inspectionTemplate(type) {
 }
 export function normalizeIntake(raw, config) {
   const intake = Object.fromEntries(Object.entries(INTAKE).map(([k]) => [k, clean(raw[k])]));
+  intake.territory = territoryName(raw.territory);
   for (const key of ['bank', 'applicant', 'address', 'propertyId', 'purpose'])
     required(intake[key], INTAKE[key].toLowerCase());
   requireThat(config.types.includes(intake.type), 'Select an enabled property type.');

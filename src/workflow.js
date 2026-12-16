@@ -1,4 +1,6 @@
-import { clean, required, requireThat, UNITS, FIELD_GROUPS, FIELD_OPTIONS } from './model.js';
+import {
+  clean, required, requireThat, territoryName, UNITS, FIELD_GROUPS, FIELD_OPTIONS,
+} from './model.js';
 import { checkDraft, evaluate, recordChecks, readyForAcceptance } from './checks.js';
 
 import { canReviewReport, requestReport, updateOfficerReport } from './report.js';
@@ -139,11 +141,15 @@ export function applyCommand(current, command, p, e) {
       allowed(e.roles.office);
       at(c, 'New request');
       requireThat(e.config.fieldTeam.includes(p.accountId), 'Choose a configured field executive.');
+      if (p.territory !== undefined) c.intake.territory = territoryName(p.territory);
       c.fieldOwner = p.accountId;
       c.escalated = false;
       c.brief.notes = clean(p.notes || c.intake.notes);
       stage(c, 'Assigned');
       event = 'Inspection brief confirmed and assigned to ' + c.fieldOwner;
+      if (p.dispatchMode === 'recommended') event += ' · Dispatch recommendation accepted';
+      else if (p.dispatchMode === 'manual') event += ' · Manual office selection';
+      if (c.intake.territory) event += ' · ' + c.intake.territory;
       break;
     case 'decline':
       allowed(e.roles.field && c.fieldOwner === e.actor);

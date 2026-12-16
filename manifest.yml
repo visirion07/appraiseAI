@@ -20,7 +20,42 @@ app:
             type: integer
           data:
             type: any
+      - name: mailbox-project
+        attributes:
+          projectId:
+            type: string
+          state:
+            type: string
+          revision:
+            type: integer
+          data:
+            type: any
+        indexes:
+          - name: by-connection
+            partition:
+              - state
+            range:
+              - projectId
 modules:
+  webtrigger:
+    - key: mailbox-callback
+      function: mailbox-callback-fn
+      urlFormat: v2
+      response:
+        type: static
+        outputs:
+          - key: mail-connected
+            statusCode: 200
+            contentType: text/plain
+            body: Mailbox connected. Return to the Jira mailbox settings to view its status.
+          - key: mail-failed
+            statusCode: 400
+            contentType: text/plain
+            body: Mailbox authorization could not finish. Return to Jira to check the project owner and start a new connection.
+  scheduledTrigger:
+    - key: mailbox-schedule
+      function: mailbox-poll-fn
+      interval: fiveMinute
   rovo:skill:
     - key: field-case-skill
       source:
@@ -174,6 +209,11 @@ modules:
           required: false
           description: The case's Jira issue key, such as VAL-24.
   function:
+    - key: mailbox-callback-fn
+      handler: mail-runtime.mailCallback
+    - key: mailbox-poll-fn
+      handler: mail-runtime.pollMailboxes
+      timeoutSeconds: 150
     - key: draft-task
       handler: index.draftingTask
     - key: read-knowledge
@@ -192,6 +232,13 @@ resources:
   - key: workspace
     path: static/app
 permissions:
+  external:
+    fetch:
+      backend:
+        - address: https://oauth2.googleapis.com
+        - address: https://gmail.googleapis.com
+        - address: https://login.microsoftonline.com
+        - address: https://graph.microsoft.com
   scopes:
     - storage:app
     - read:jira-user

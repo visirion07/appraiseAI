@@ -94,7 +94,7 @@ export function makeAtlassian(client = api.asUser()) {
     requireThat(/^\d+$/.test(projectId), 'Invalid Jira project.');
     const body = {
       jql: 'project = ' + projectId + ' AND labels = "appraise-ai" ORDER BY updated DESC',
-      fields: ['project', 'issuetype', 'status', 'summary', 'assignee'],
+      fields: ['project', 'issuetype', 'status', 'summary', 'assignee', 'labels'],
       maxResults: 30,
     };
     if (cursor) body.nextPageToken = cursor;

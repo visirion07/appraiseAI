@@ -5,6 +5,7 @@ import { Button, Input, Head, Tabs, Tag, Notice, History, SourceList } from './s
 import { CaseView } from './case.jsx';
 import { Setup } from './setup.jsx';
 import { Intake } from './intake.jsx';
+import { Mailbox, MailOrigin } from './mailbox.jsx';
 import './style.css';
 
 function Queue({ rows, tab, ws, open }) {
@@ -23,7 +24,7 @@ function Queue({ rows, tab, ws, open }) {
           : true,
     )
     .filter((r) =>
-      [r.address, r.key, r.bank, r.status, r.assigneeName]
+      [r.address, r.key, r.bank, r.status, r.phase, r.assigneeName]
         .join(' ')
         .toLowerCase()
         .includes(q.toLowerCase()),
@@ -39,7 +40,7 @@ function Queue({ rows, tab, ws, open }) {
               rows.filter((r) => r.phase === 'Evidence review' || r.status === 'Report review')
                 .length,
             ],
-            ['Open findings', rows.reduce((n, r) => n + r.open, 0)],
+            ['Open findings', rows.reduce((n, r) => n + (r.open || 0), 0)],
           ].map(([label, n]) => (
             <div key={label}>
               <span>{label}</span>
@@ -221,7 +222,7 @@ function App() {
     ...(ws?.roles.review || ws?.roles.office ? ['Review queue'] : []),
     'Knowledge Brain',
     'Activity',
-    ...(ws?.roles.admin ? ['Configuration'] : []),
+    ...(ws?.roles.admin ? ['Configuration', 'Mailbox'] : []),
   ];
   const isCase = tab === 'Case' && !!detail;
   const refresh = () => run(isCase ? () => reloadCase(true) : boot);
@@ -295,6 +296,9 @@ function App() {
           ) : (
             <Notice>A project administrator can activate appraise.ai for this project.</Notice>
           ))}
+        {ws?.config && ws.roles.admin && tab === 'Mailbox' && (
+          <Mailbox ws={ws} run={run} configure={() => run(() => nav('Configuration'))} />
+        )}
         {ws?.config && tab === 'Intake' && <Intake ws={ws} run={run} onOpen={open} />}
         {ws?.config && ['Summary', 'All work', 'My assignments', 'Review queue'].includes(tab) && (
           <Queue ws={ws} tab={tab} rows={rows} open={(i) => run(() => open(i))} />
@@ -314,16 +318,26 @@ function App() {
         {ws &&
           isCase &&
           (detail.record ? (
-            <CaseView
-              key={id}
-              ws={ws}
-              detail={detail}
-              run={run}
-              reload={reloadCase}
-              back={ws.issueId ? null : () => run(() => nav('Summary'))}
-            />
+            <>
+              <CaseView
+                key={id}
+                ws={ws}
+                detail={detail}
+                run={run}
+                reload={reloadCase}
+                back={ws.issueId ? null : () => run(() => nav('Summary'))}
+              />
+              {detail.mail?.messageId && <MailOrigin mail={detail.mail} />}
+            </>
           ) : (
-            <Intake ws={ws} issue={detail.issue} run={run} onOpen={open} />
+            <Intake
+              key={detail.issue.id}
+              ws={ws}
+              mail={detail.mail}
+              issue={detail.issue}
+              run={run}
+              onOpen={open}
+            />
           ))}
       </div>
     </main>
