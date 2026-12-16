@@ -6,8 +6,7 @@ import { makeMailControl } from '../src/mail-control.js';
 import { makeMailDirectory } from '../src/mail-runtime.js';
 
 const admin = { projectId: '11', accountId: 'admin' };
-const recipient = 'demo+test@example.com';
-const params = { provider: 'google', folder: 'to:' + recipient, ownerId: 'office' };
+const params = { provider: 'google', workflow: 'office-tagged-threads', ownerId: 'office' };
 function fixture(extra = {}) {
   const rows = new Map(),
     secure = new Map(),
@@ -27,8 +26,12 @@ function fixture(extra = {}) {
     authorizationUrl: ({ state }) => 'https://accounts.example/?state=' + state,
     exchange: async () => ({ accessToken: 'private', refreshToken: 'refresh', expiresIn: 3600 }),
     refresh: async () => ({ accessToken: 'renewed', expiresIn: 3600 }),
-    mailbox: async () => ({ id: 'demo@example.com', address: 'demo@example.com' }),
-    listMessages: async (opts) => {
+    mailbox: async () => ({
+      id: 'demo@example.com',
+      address: 'demo@example.com',
+      queue: { readyId: 'Label_1', processingId: 'Label_2' },
+    }),
+    listReady: async (opts) => {
       events.push(['list', opts]);
       return { ids: [], nextPageToken: '' };
     },
@@ -47,7 +50,7 @@ function fixture(extra = {}) {
   const makeWorker = ({ enroll }) => ({
     poll: async (options) => {
       events.push(['poll', options]);
-      await options.source.listMessages({
+      await options.source.listReady({
         after: '2026-12-16T10:00:00Z',
         before: '2026-12-16T10:01:00Z',
       });
@@ -89,35 +92,17 @@ function fixture(extra = {}) {
     control.callback({ method: 'GET', queryParameters: { state: [state], code: ['ok'] } });
   return { store, rows, events, provider, control, auth, start, finish };
 }
-test('only a project administrator can store the wake address, bound to the resolver site and project', async () => {
-  const calls = [];
-  const f = fixture({
-    wake: {
-      configure: async (...args) => calls.push(args),
-      configured: async () => calls.length > 0,
-    },
-  });
-  const payload = {
-    url: 'https://example.org/test',
-    token: 'fictional',
-    cloudId: 'other',
-    projectId: '12',
-  };
-  const ctx = { ...admin, cloudId: 'resolver-site' };
+test('an obsolete mailbox form cannot start a broader approval flow', async () => {
+  const f = fixture();
   await assert.rejects(
-    f.control.resolve('mailboxSetScreeningFlow', { ...ctx, accountId: 'office' }, payload),
-    /administrator/,
+    f.control.resolve('mailboxConnect', admin, {
+      provider: 'google',
+      folder: 'INBOX',
+      ownerId: 'office',
+    }),
+    /refresh mailbox/i,
   );
-  assert.equal(calls.length, 0);
-  const result = await f.control.resolve('mailboxSetScreeningFlow', ctx, payload);
-  assert.deepEqual(calls, [
-    ['11', { url: payload.url, token: payload.token, cloudId: ctx.cloudId }],
-  ]);
-  assert.equal(result.screeningFlowReady, true);
-  assert.ok(
-    !JSON.stringify(result).includes(payload.url) &&
-      !JSON.stringify(result).includes(payload.token),
-  );
+  assert.equal((await f.auth.status('11')).pending, false);
 });
 test('disconnect clears the held subjects only for the grant it removed', async () => {
   const f = fixture();
@@ -196,9 +181,9 @@ test('manual and scheduled intake use the same bounded secured worker and never 
   const opts = f.events.find(([event]) => event === 'poll')[1];
   assert.equal(opts.ownerId, 'office');
   assert.equal(opts.projectId, '11');
-  assert.equal(opts.recipient, recipient);
-  assert.equal(opts.maxMessages, 1);
-  assert.equal(opts.maxFiles, 1);
+  assert.equal(opts.folder, 'ready-for-processing');
+  assert.ok(opts.maxMessages > 1);
+  assert.ok(opts.maxFiles > 1);
   assert.ok(!('accessToken' in opts));
   const enroll = f.events.find(([event]) => event === 'enroll')[1];
   assert.equal(typeof enroll.isActive, 'function');
@@ -228,12 +213,18 @@ test('fair batches continue past the first three projects and a changed office r
 test('provider failures expose only the operation outcome; reconciliation requires explicit administrator confirmation', async () => {
   const f = fixture();
   await f.finish(await f.start());
-  f.provider.listMessages = async () => {
+  f.provider.listReady = async () => {
     throw Object.assign(Error('private message subject'), { status: 503 });
   };
   const status = await f.control.resolve('mailboxPoll', admin, {});
   assert.equal(status.lastRun.status, 'error');
   assert.ok(!JSON.stringify(status).includes('private message subject'));
+  f.provider.listReady = async () => {
+    throw Object.assign(Error('private label name'), { code: 'mail_tags_changed' });
+  };
+  const changed = await f.control.resolve('mailboxPoll', admin);
+  assert.match(changed.lastRun.message, /Restore ready-for-processing and processing/);
+  assert.ok(!JSON.stringify(changed).includes('private label name'));
   await assert.rejects(
     f.control.resolve('mailboxConfirmAbsent', admin, { confirmed: false }),
     /confirm/i,
@@ -245,7 +236,7 @@ test('the scheduler continues when one project has an operational failure and co
   await f.finish(await f.start('11'));
   await f.finish(await f.start('12'));
   let attempted = 0;
-  f.provider.listMessages = async () => {
+  f.provider.listReady = async () => {
     if (++attempted === 1)
       throw Object.assign(new Error('sensitive error description'), { status: 429 });
     return { ids: [], nextPageToken: '' };

@@ -32,13 +32,27 @@ async function setup(body = structured, overrides = {}, beforePoll) {
       return { id: row.id, key: row.key };
     },
     async inspect() {},
+    async inspectTarget(projectId, issueId, targetKey) {
+      const target = site.issues.get(issueId);
+      assert.equal(target.projectId, projectId);
+      assert.equal(target.key, targetKey);
+      assert.ok(target.labels.includes('appraise-ai'));
+      return target;
+    },
     async arrangeTriage() {},
   };
   const at = Date.parse('2026-12-16T05:00:00Z');
+  const message = {
+    id: 'm1',
+    receivedAt: new Date(at - 5000).toISOString(),
+    from: 'bank@example.invalid',
+    subject: 'Fictional instruction',
+    body,
+  };
+  const processed = new Set();
   const importer = makeMailIntake({
     store: site.store,
     jira,
-    screen: async () => ({ status: 'valuation' }),
     identity: makeRequestIdentity(site.store),
     now: () => new Date(at),
     async enroll(args) {
@@ -50,24 +64,37 @@ async function setup(body = structured, overrides = {}, beforePoll) {
     projectId: '20',
     provider: 'google',
     mailboxId: 'test@example.invalid',
-    folder: 'INBOX',
+    folder: 'ready-for-processing',
     connectionId: 'session-1',
     ownerId: 'office',
     connectedAt: at - 60000,
     config: configAtIntake,
     isActive: async () => true,
     source: {
-      async listMessages() {
-        return { ids: ['m1'], nextPageToken: '' };
-      },
-      async getMessage() {
+      async listReady() {
         return {
-          id: 'm1',
-          receivedAt: new Date(at - 5000).toISOString(),
-          from: 'bank@example.invalid',
-          subject: 'Fictional instruction',
-          body,
+          ids: processed.has(message.id) ? [] : ['thread-1'],
+          nextPageToken: '',
+          checkpoint: 'watermark',
+        };
+      },
+      async markProcessing({ messageIds }) {
+        assert.deepEqual(messageIds, [message.id]);
+        for (const id of messageIds) processed.add(id);
+        return { marked: messageIds.length };
+      },
+      async getReadyAttachment() {
+        throw Error('Unexpected attachment');
+      },
+      async getReadyThread() {
+        return {
+          ...message,
+          id: 'thread-1',
+          eligible: !processed.has(message.id),
+          messageIds: [message.id],
+          messages: [message],
           attachments: [],
+          more: false,
         };
       },
     },
@@ -241,4 +268,22 @@ test('an office save racing a newly held receipt cannot publish a case or its re
   assert.equal(await site.store.read('case:20:' + row.id), undefined);
   assert.equal((await site.store.read(ref)).data.state, 'held');
   assert.ok(!row.labels.includes('appraise-rovo-requested'));
+});
+
+test('an office tag withdrawn after ticket creation has its own status and blocks enrollment', async () => {
+  const { site, service, row } = await setup('Applicant: Example');
+  const { ref } = (await site.store.read('mail-issue:20:' + row.id)).data;
+  const receipt = await site.store.read(ref);
+  await site.store.write(ref, receipt.revision, {
+    ...receipt.data,
+    state: 'held',
+    screeningDecision: 'withdrawn',
+  });
+  const officer = service('office');
+  const { rows } = await officer.list(ctx('office'), {});
+  assert.equal(rows.find((issue) => issue.id === row.id).phase, 'Office tag withdrawn');
+  await assert.rejects(
+    officer.enroll(ctx('office'), { issueId: row.id, intake }),
+    /withdrew the ready-for-processing tag/,
+  );
 });

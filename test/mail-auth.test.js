@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { makeMailAuth } from '../src/mail-auth.js';
+import { READY_LABEL, TAGGED_WORKFLOW } from '../src/mail-tags.js';
 
 const callbackUrl = 'https://installed.example/oauth/complete';
 function fixture() {
@@ -33,7 +34,11 @@ function fixture() {
       calls.push(['exchange', p]);
       return { accessToken: 'private-at', refreshToken: 'private-rt', expiresIn: 3600 };
     },
-    mailbox: async () => ({ id: 'real-mailbox', address: 'demo@example.com' }),
+    mailbox: async () => ({
+      id: 'real-mailbox',
+      address: 'demo@example.com',
+      queue: { readyId: 'Label_1', processingId: 'Label_2', historyId: '230' },
+    }),
     refresh: async (p) => {
       calls.push(['refresh', p]);
       return { accessToken: 'next-private-at', refreshToken: 'next-private-rt', expiresIn: 3600 };
@@ -49,7 +54,6 @@ function fixture() {
   const start = async (project = '42') => {
     const result = await auth.start(project, {
       provider: 'google',
-      folder: 'INBOX',
       redirectUri: 'https://wrong.example/trick',
     });
     return new URL(result.url).searchParams.get('state');
@@ -89,6 +93,9 @@ test('consent is one use, bound to its original project and fixed redirect; toke
   const status = await f.auth.status('42');
   assert.ok(status.connected);
   assert.equal(status.mailboxAddress, 'demo@example.com');
+  assert.equal(status.folder, READY_LABEL);
+  assert.equal(status.queue, undefined);
+  assert.equal((await f.auth.access('42')).queue.historyId, '230');
   assert.equal((await f.auth.status('91')).connected, false);
   assert.equal((await f.auth.access('42')).accessToken, 'private-at');
   assert.equal(f.calls.filter(([name]) => name === 'exchange').length, 1);
@@ -210,4 +217,24 @@ test('a temporary outage releases the refresh lease and a provider that omits ro
   };
   await f.auth.access('42');
   assert.equal((await f.auth.access('42', { forceRefresh: true })).accessToken, 'replacement');
+});
+
+test('old read-only grants and pending callbacks cannot process or stamp mail after the workflow changes', async () => {
+  const f = fixture();
+  await f.connect();
+  const key = 'mail-auth:42';
+  const prior = f.state.get(key);
+  delete prior.data.active.workflow;
+  delete prior.data.active.queue;
+  const obsoleteGrant = prior.data.active.grant;
+  assert.equal((await f.auth.status('42')).needsReconnect, true);
+  assert.equal((await f.auth.status('42')).connected, false);
+  assert.equal(await f.auth.access('42'), null);
+  assert.equal(await f.auth.isActive('42', prior.data.active.connectionId), false);
+  const state = await f.start();
+  delete f.state.get(key).data.pending.workflow;
+  await assert.rejects(f.auth.finish({ state, code: 'old-code' }), /expired|changed/);
+  await f.connect();
+  assert.equal(f.state.get(key).data.active.workflow, TAGGED_WORKFLOW);
+  assert.equal(f.vault.has(obsoleteGrant), false);
 });

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { mailboxFolder } from './mail-provider.js';
+import { READY_LABEL, TAGGED_WORKFLOW } from './mail-tags.js';
 
 const CONSENT_MS = 10 * 60 * 1000;
 const LEASE_MS = 90 * 1000;
@@ -58,13 +58,15 @@ export function makeMailAuth({ provider, store, secrets, callbackUrl, now = Date
   }
   async function connection(projectId) {
     const { active, pending, needsReconnect } = await read(projectId);
-    const route = active?.grant ? active : pending || active;
+    const connected = !!active?.grant && active.workflow === TAGGED_WORKFLOW;
+    const awaiting = pending?.workflow === TAGGED_WORKFLOW && pending.expiresAt > time();
+    const route = connected ? active : awaiting ? pending : active;
     return {
-      connected: !!active?.grant,
-      pending: !!pending && pending.expiresAt > time(),
-      needsReconnect: !!needsReconnect,
+      connected,
+      pending: awaiting,
+      needsReconnect: !!needsReconnect || (!!active?.grant && !connected),
       provider: route?.provider || '',
-      folder: route?.folder || '',
+      folder: route?.workflow === TAGGED_WORKFLOW ? READY_LABEL : '',
       ownerId: route?.ownerId || '',
       mailboxId: active?.mailboxId || '',
       mailboxAddress: active?.mailboxAddress || '',
@@ -86,8 +88,7 @@ export function makeMailAuth({ provider, store, secrets, callbackUrl, now = Date
       ['google', 'microsoft'].includes(name) && provider.ready(name),
       'Configure the chosen mailbox OAuth client in the Forge environment.',
     );
-    const redirectUri = await redirect(),
-      folder = mailboxFolder(name, config.folder);
+    const redirectUri = await redirect();
     const state = projectId + '.' + unique(),
       id = hash(state);
     const verifier = unique(),
@@ -100,7 +101,10 @@ export function makeMailAuth({ provider, store, secrets, callbackUrl, now = Date
       change = await edit(projectId, (current) => {
         if (config.exclusive)
           requireValue(
-            !current.active?.grant && !(current.pending?.expiresAt > time()),
+            !(current.active?.grant && current.active.workflow === TAGGED_WORKFLOW) &&
+              !(
+                current.pending?.workflow === TAGGED_WORKFLOW && current.pending.expiresAt > time()
+              ),
             'Disconnect the current mailbox or cancel its pending authorization first.',
           );
         return {
@@ -109,7 +113,7 @@ export function makeMailAuth({ provider, store, secrets, callbackUrl, now = Date
             id,
             proof,
             provider: name,
-            folder,
+            workflow: TAGGED_WORKFLOW,
             redirectUri,
             expiresAt,
             ownerId: config.ownerId || '',
@@ -131,11 +135,19 @@ export function makeMailAuth({ provider, store, secrets, callbackUrl, now = Date
     // Claim before any provider request. Project and provider are obtained from the winning state.
     const claim = await edit(projectId, (current) => {
       const p = current.pending;
-      requireValue(p?.id === id && !p.claimed && p.expiresAt > time(), INVALID);
+      requireValue(
+        p?.id === id && p.workflow === TAGGED_WORKFLOW && !p.claimed && p.expiresAt > time(),
+        INVALID,
+      );
       return { ...current, pending: { ...p, claimed: true } };
     });
     const p = claim.previous.pending;
     const grant = grantKey(projectId);
+    async function assertPending() {
+      const { pending } = await read(projectId);
+      requireValue(pending?.id === id && pending.claimed && pending.expiresAt > time(), INVALID);
+      await beforeActivate(projectId, p.ownerId);
+    }
     try {
       requireValue(
         !error && typeof code === 'string' && code.length && code.length <= 8192,
@@ -143,7 +155,7 @@ export function makeMailAuth({ provider, store, secrets, callbackUrl, now = Date
       );
       const verifier = await secrets.getSecret(p.proof);
       requireValue(typeof verifier === 'string' && verifier, INVALID);
-      await beforeActivate(projectId, p.ownerId);
+      await assertPending();
       const result = await provider.exchange({
         provider: p.provider,
         redirectUri: p.redirectUri,
@@ -154,12 +166,20 @@ export function makeMailAuth({ provider, store, secrets, callbackUrl, now = Date
         result.refreshToken,
         'The mailbox provider did not grant offline access. Reconnect and grant mailbox consent.',
       );
+      await assertPending();
       const identity = await provider.mailbox({
         provider: p.provider,
         accessToken: result.accessToken,
-        folder: p.folder,
+        workflow: TAGGED_WORKFLOW,
+        assertActive: assertPending,
       });
-      await beforeActivate(projectId, p.ownerId);
+      requireValue(
+        identity.queue?.readyId &&
+          identity.queue.processingId &&
+          identity.queue.readyId !== identity.queue.processingId,
+        'The mailbox tags could not be prepared. Reconnect the mailbox and try again.',
+      );
+      await assertPending();
       const connectedAt = new Date(time()).toISOString(),
         connectionId = unique();
       await secrets.setSecret(grant, { ...result, expiresAt: time() + result.expiresIn * 1000 });
@@ -174,7 +194,9 @@ export function makeMailAuth({ provider, store, secrets, callbackUrl, now = Date
           active: {
             connectionId,
             provider: p.provider,
-            folder: p.folder,
+            folder: READY_LABEL,
+            workflow: TAGGED_WORKFLOW,
+            queue: identity.queue,
             mailboxId: identity.id,
             mailboxAddress: identity.address,
             connectedAt,
@@ -191,7 +213,7 @@ export function makeMailAuth({ provider, store, secrets, callbackUrl, now = Date
         connectionId,
         connectedAt,
         provider: p.provider,
-        folder: p.folder,
+        folder: READY_LABEL,
         mailboxId: identity.id,
         mailboxAddress: identity.address,
       };
@@ -219,6 +241,7 @@ export function makeMailAuth({ provider, store, secrets, callbackUrl, now = Date
     const { active } = await read(projectId);
     return (
       !!active?.grant &&
+      active.workflow === TAGGED_WORKFLOW &&
       active.connectionId === connectionId &&
       (ownerId === undefined || active.ownerId === ownerId)
     );
@@ -226,7 +249,8 @@ export function makeMailAuth({ provider, store, secrets, callbackUrl, now = Date
   function accessView(active, token) {
     return {
       provider: active.provider,
-      folder: active.folder,
+      folder: READY_LABEL,
+      queue: active.queue,
       mailboxId: active.mailboxId,
       mailboxAddress: active.mailboxAddress,
       connectedAt: active.connectedAt,
@@ -237,7 +261,7 @@ export function makeMailAuth({ provider, store, secrets, callbackUrl, now = Date
   }
   async function access(projectId, { forceRefresh = false } = {}) {
     const { active } = await read(projectId);
-    if (!active?.grant) return null;
+    if (!active?.grant || active.workflow !== TAGGED_WORKFLOW) return null;
     const saved = await secrets.getSecret(active.grant);
     if (!saved) {
       if (!(await isActive(projectId, active.connectionId))) return null;

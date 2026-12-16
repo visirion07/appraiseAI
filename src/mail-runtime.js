@@ -7,9 +7,7 @@ import { makeMailProvider } from './mail-provider.js';
 import { makeMailAuth } from './mail-auth.js';
 import { makeMailJira } from './mail-jira.js';
 import { makeMailControl } from './mail-control.js';
-import { makeMailScreening } from './mail-screening.js';
 import { makeRequestIdentity } from './request-identity.js';
-import { makeMailScreenWake } from './mail-screen-wake.js';
 export { mailboxMethods } from './mail-control.js';
 
 const entity = 'mailbox-project';
@@ -72,9 +70,7 @@ function runtime() {
     auth,
     store,
     jira,
-    screen: makeMailScreening(store).screen,
     identity: makeRequestIdentity(store),
-    wake: makeMailScreenWake({ store, secrets: kvs, fetch: api.fetch }),
     directory: directory.list,
     adminWorkspace: (ctx) => makeService(makeAtlassian(api.asUser()), store).workspace(ctx),
     enroll: (fields) => makeService(makeAtlassian(api.asApp()), store).enrollMail(fields),

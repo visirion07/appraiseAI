@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { INTAKE, normalizeIntake, requireThat } from './model.js';
 import { attachmentName } from './mail-jira.js';
-import { mailRecipient } from './mail-provider.js';
+import { makeReadyPoll } from './ready-poll.js';
+import { READY_LABEL } from './mail-tags.js';
+import { readySnapshot } from './ready-thread.js';
 import { currentMailBody, mailEffectiveDate } from './mail-text.js';
 
 const hash = (...values) => createHash('sha256').update(JSON.stringify(values)).digest('hex');
@@ -9,9 +11,8 @@ const issuePointer = (project, issue) => 'mail-issue:' + project + ':' + issue;
 const generationKey = (project, generation) =>
   'mail-connection:' + project + ':' + hash(generation);
 const receiptKey = (project, digest) => 'mail-receipt:' + project + ':' + digest;
+const followupLog = (project, issue) => 'mail-followups:' + project + ':' + issue;
 const maxFileBytes = 10 * 1024 * 1024;
-const batchSize = (value, maximum) =>
-  Number.isSafeInteger(value) ? Math.max(1, Math.min(value, maximum)) : maximum;
 const withoutControls = (value) =>
   String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
 const line = (value, max) =>
@@ -50,21 +51,7 @@ for (const [name, key] of Object.entries({
 }))
   labels.set(name, key);
 
-const extractable = new Set([
-  ...required,
-  'owner',
-  'branch',
-  'program',
-  'reference',
-  'requesterPropertyType',
-  'effectiveDate',
-]);
-const comparable = (value) => value.toLowerCase().replace(/\s+/g, ' ').trim();
-function quotedValue(text, value) {
-  const escaped = comparable(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp('(?:^|[^\\p{L}\\p{N}])' + escaped + '(?:$|[^\\p{L}\\p{N}])', 'u').test(text);
-}
-export function parseMailIntake(message, config, extracted = {}) {
+export function parseMailIntake(message, config) {
   const intake = { source: 'Email' };
   const reasons = [];
   const time = Date.parse(message.receivedAt);
@@ -92,20 +79,15 @@ export function parseMailIntake(message, config, extracted = {}) {
       seen.set(key, value);
     }
   }
-  const source = withoutControls(message.subject) + '\n' + body;
-  const evidence = comparable(source);
-  for (const [key, raw] of Object.entries(extracted || {})) {
-    if (!extractable.has(key) || typeof raw !== 'string' || !raw.trim() || raw.length > 1400)
-      continue;
-    const value = raw.trim();
-    if (seen.get(key) === null) continue;
-    if (seen.has(key) && comparable(seen.get(key)) !== comparable(value)) conflict(key);
-    else if (
-      !seen.has(key) &&
-      quotedValue(evidence, value) &&
-      (key !== 'effectiveDate' || mailEffectiveDate(source, value))
-    )
-      intake[key] = value;
+  if (!seen.has('effectiveDate')) {
+    const source = withoutControls(message.subject) + '\n' + body;
+    const dates = new Set(source.match(/\b\d{4}-\d{2}-\d{2}\b/g) || []);
+    for (const date of [...dates].slice(0, 25)) {
+      if (mailEffectiveDate(source, date)) {
+        intake.effectiveDate = date;
+        break;
+      }
+    }
   }
   if (intake.type) {
     const type = config.types.find((t) => t.toLowerCase() === intake.type.toLowerCase());
@@ -143,6 +125,7 @@ function originalFile(item) {
   );
   return {
     providerId: item.id,
+    ...(item.sourceMessageId && { sourceMessageId: item.sourceMessageId }),
     originalName: line(item.name, 512) || 'attachment',
     mime: line(item.mime, 120) || 'application/octet-stream',
     size,
@@ -204,7 +187,35 @@ export async function readMailSummary(store, projectId, issueId) {
 
 export async function readMailProvenance(store, projectId, issueId) {
   const record = await getReceipt(store, String(projectId), String(issueId));
-  if (!record) return null;
+  const log = await store.read(followupLog(projectId, issueId));
+  if (!record && !log?.data.last) return null;
+  const followups = [];
+  let entryKey = log?.data.last;
+  while (entryKey && followups.length < 20) {
+    const entry = (await store.read(entryKey))?.data;
+    if (!entry || entry.issueId !== String(issueId)) break;
+    const { subject, from, receivedAt, messageIds, noteId, threadId } = entry;
+    followups.push({
+      subject,
+      from,
+      receivedAt,
+      messageIds,
+      noteId,
+      threadId,
+      attachments: await originalAttachments(store, entry.filePages),
+    });
+    entryKey = entry.previous;
+  }
+  if (!record)
+    return {
+      state: 'followup',
+      messageId: '',
+      threadId: followups[0]?.threadId || '',
+      issueId: String(issueId),
+      attachments: [],
+      followups,
+      followupCount: log.data.count,
+    };
   const {
     provider,
     mailboxId,
@@ -221,18 +232,7 @@ export async function readMailProvenance(store, projectId, issueId) {
     reasons,
     filePages,
   } = record.data;
-  const parts = await Promise.all(filePages.map((key) => store.read(key)));
-  const attachments = parts.flatMap((part) =>
-    part.data.rows.map((file) => ({
-      providerId: file.providerId,
-      originalName: file.originalName,
-      mime: file.mime,
-      size: file.size,
-      status: file.status === 'uploading' ? 'pending' : file.status,
-      ...(file.jiraAttachmentId ? { jiraAttachmentId: file.jiraAttachmentId } : {}),
-      ...(file.reason ? { reason: file.reason } : {}),
-    })),
-  );
+  const attachments = await originalAttachments(store, filePages);
   const manualCase =
     ['triage', 'held'].includes(state) &&
     (await (store.summary || store.read)('case:' + projectId + ':' + issueId));
@@ -252,7 +252,26 @@ export async function readMailProvenance(store, projectId, issueId) {
     intake,
     reasons,
     attachments,
+    threadId: record.data.threadId || '',
+    messageIds: record.data.messageIds || [messageId],
+    followups,
+    followupCount: log?.data.count || 0,
   };
+}
+async function originalAttachments(store, filePages = []) {
+  const parts = await Promise.all(filePages.map((key) => store.read(key)));
+  return parts.flatMap((part) =>
+    part.data.rows.map((file) => ({
+      providerId: file.providerId,
+      ...(file.sourceMessageId && { sourceMessageId: file.sourceMessageId }),
+      originalName: file.originalName,
+      mime: file.mime,
+      size: file.size,
+      status: file.status === 'uploading' ? 'pending' : file.status,
+      ...(file.jiraAttachmentId ? { jiraAttachmentId: file.jiraAttachmentId } : {}),
+      ...(file.reason ? { reason: file.reason } : {}),
+    })),
+  );
 }
 export async function readMailProgress(store, projectId, connectionId) {
   const scope = await store.read(generationKey(projectId, connectionId));
@@ -275,6 +294,8 @@ export async function readMailProgress(store, projectId, connectionId) {
           originalName: waiting.originalName || '',
           jiraFilename: waiting.jiraFilename || '',
           issueId: waiting.issueId || '',
+          kind: waiting.kind,
+          sourceReference: waiting.sourceReference || '',
         }
       : null,
   };
@@ -300,95 +321,13 @@ export async function clearHeldMail(store, projectId, connectionId) {
     await updateHeldMail(store, projectId, connectionId, () => ({ held: [], heldClosed: true }));
 }
 
-export function makeMailIntake({ store, jira, enroll, screen, identity, now = () => new Date() }) {
+export function makeMailIntake({ store, jira, enroll, identity, now = () => new Date() }) {
   async function assertActive(options) {
     if (!(await options.isActive())) {
       const error = new Error('Mailbox connection or routing changed.');
       error.inactive = true;
       throw error;
     }
-  }
-  async function eligibleMessage(options, messageId, window, rechecking = false) {
-    await assertActive(options);
-    const recipientFiltered = Boolean(mailRecipient(options.provider, options.folder));
-    let message;
-    try {
-      message = await options.source.getMessage({ id: messageId, folder: options.folder });
-    } catch (error) {
-      if (![404, 413, 422].includes(error.status)) throw error;
-      if (recipientFiltered || rechecking) return null;
-      // There is no content to classify. Keep only the outcome for an unfiltered folder.
-      message = {
-        id: messageId,
-        subject: '',
-        body: '',
-        attachments: [],
-        sourceGap:
-          error.status === 404
-            ? 'The listed email is no longer available from the mailbox.'
-            : 'The full original email requires office review in the mailbox.',
-      };
-    }
-    requireThat(message.id === messageId, 'Mailbox returned a different message.');
-    // Only the authenticated adapter can confirm the exact delivery recipient.
-    // A search hit (or a failed detail lookup) alone cannot grant admission to a filtered inbox.
-    if (message.eligible === false || (recipientFiltered && message.eligible !== true)) return null;
-    const received = Date.parse(message.receivedAt || message.received);
-    // Gmail search times have second precision; filter rounded boundary hits locally.
-    if (Number.isFinite(received) && (received < window.from || received >= window.before))
-      return null;
-    await assertActive(options);
-    return message;
-  }
-  async function importingReceipt(
-    options,
-    key,
-    marker,
-    message,
-    parsed,
-    proof,
-    reservation,
-    record,
-  ) {
-    const received = Date.parse(message.receivedAt || message.received);
-    if (record?.data.issueId) {
-      // Originals already acknowledged by Jira retain their transfer receipts across a reconnect.
-      return save(store, key, record, {
-        ...record.data,
-        ...parsed,
-        screenedWith: proof,
-        recheckOriginal: false,
-        verifiedFolder: options.folder || '',
-      });
-    }
-    const body = withoutControls(message.body);
-    const files = (message.attachments || []).map(originalFile);
-    requireThat(
-      files.length <= 81 && new Set(files.map((file) => file.providerId)).size === files.length,
-      'The mailbox returned an incomplete attachment register.',
-    );
-    const filePages = await writeFilePages(store, key, files);
-    return save(store, key, record, {
-      projectId: options.projectId,
-      provider: options.provider,
-      mailboxId: options.mailboxId,
-      folder: options.folder || '',
-      verifiedFolder: options.folder || '',
-      messageId: message.id,
-      marker,
-      screenedWith: proof,
-      ...(reservation ? { reservation } : {}),
-      subject: line(message.subject, 500),
-      from: line(message.from, 600),
-      receivedAt: Number.isFinite(received) ? new Date(received).toISOString() : '',
-      officeOwner: options.ownerId,
-      workType: options.config.workType,
-      bodyExcerpt: body.slice(0, 12000),
-      truncated: Boolean(message.bodyTruncated || body.length > 12000),
-      ...parsed,
-      filePages,
-      state: 'importing',
-    });
   }
   const waitingFor = (stage, reason) => ({ screening: { stage, reason } });
   const waitingForIdentity = () =>
@@ -427,70 +366,6 @@ export function makeMailIntake({ store, jira, enroll, screen, identity, now = ()
       if (error.inactive) throw error;
       return false;
     }
-  }
-  async function classify(options, marker, message) {
-    if (
-      message.sourceGap ||
-      message.bodyTruncated ||
-      (!message.subject?.trim() && !message.body?.trim())
-    )
-      return { status: 'uncertain' };
-    if (typeof screen !== 'function') return null;
-    let result;
-    try {
-      result = await screen({
-        projectId: options.projectId,
-        connectionId: options.connectionId,
-        marker,
-        subject: withoutControls(message.subject).trim(),
-        body: currentMailBody(withoutControls(message.body)),
-        config: options.config,
-      });
-    } catch (error) {
-      if (error.inactive) throw error;
-      return null;
-    }
-    await assertActive(options);
-    if (!['irrelevant', 'uncertain', 'valuation'].includes(result?.status)) return null;
-    if (
-      result.intake !== undefined &&
-      (!result.intake ||
-        typeof result.intake !== 'object' ||
-        Array.isArray(result.intake) ||
-        !Object.values(result.intake).every((v) => typeof v === 'string'))
-    )
-      return null;
-    return result;
-  }
-  async function stopBeforeJira(options, key, marker, record, state, reason, match) {
-    await assertActive(options);
-    if (record?.data.issueId) {
-      if (record.data.reservation && !(await bindExisting(options, record.data)))
-        return waitingForIdentity();
-      // An older app may already have opened this ticket. Keep it and preserve any manual case.
-      const existing = await (store.summary || store.read)(
-        'case:' + options.projectId + ':' + record.data.issueId,
-      );
-      await save(store, key, record, {
-        ...record.data,
-        bodyExcerpt: '',
-        ...(!existing && ['irrelevant', 'uncertain'].includes(state) && { subject: '', from: '' }),
-        reasons: [...new Set([...record.data.reasons, reason])],
-        screeningDecision: state,
-        state: existing ? 'enrolled' : 'held',
-      });
-    } else {
-      await releasePreflight(options, key, marker, record);
-      // Off-topic correspondence and other held decisions do not need a sender, subject, body or files.
-      await save(store, key, record, {
-        projectId: options.projectId,
-        marker,
-        state,
-        reason,
-        ...(match ? { existingIssueId: match.issueId, existingIssueKey: match.issueKey } : {}),
-      });
-    }
-    return { decision: { state, reason, ...(match ? { issueKey: match.issueKey } : {}) } };
   }
   async function ensureIssue(options, key, record) {
     let receipt = record.data;
@@ -561,7 +436,6 @@ export function makeMailIntake({ store, jira, enroll, screen, identity, now = ()
         issueId: issue.id,
         issueKey: issue.key,
         bodyExcerpt: '',
-        ...(recovering && { recheckOriginal: true }),
       });
       receipt = record.data;
     }
@@ -572,7 +446,7 @@ export function makeMailIntake({ store, jira, enroll, screen, identity, now = ()
       requireThat(pointer.data.ref === key, 'The Jira issue is already linked to another email.');
     return { record };
   }
-  async function transfer(options, key, record, budget) {
+  async function importOriginals(options, key, record, budget) {
     const receipt = record.data;
     let incomplete = false;
     for (const pageKey of receipt.filePages) {
@@ -584,7 +458,7 @@ export function makeMailIntake({ store, jira, enroll, screen, identity, now = ()
           continue;
         }
         if (file.status === 'imported') continue;
-        if (!budget.files) return { more: true };
+        if (!budget.files || Date.now() >= budget.until) return { more: true };
         budget.files--;
         const writeFile = async (changes) => {
           const rows = [...page.data.rows];
@@ -592,15 +466,16 @@ export function makeMailIntake({ store, jira, enroll, screen, identity, now = ()
           rows[i] = file;
           page = await save(store, pageKey, page, { rows });
         };
-        const dest = {
+        const destination = {
           projectId: options.projectId,
           issueId: receipt.issueId,
           marker: receipt.marker,
+          ...(receipt.targetKey && { targetKey: receipt.targetKey }),
         };
         await assertActive(options);
         let attachmentId;
         if (file.status === 'uploading') {
-          attachmentId = await jira.findAttachment({ ...dest, descriptor: file });
+          attachmentId = await jira.findAttachment({ ...destination, descriptor: file });
           if (!attachmentId)
             return {
               waiting: {
@@ -620,8 +495,8 @@ export function makeMailIntake({ store, jira, enroll, screen, identity, now = ()
           let bytes;
           try {
             bytes = Buffer.from(
-              await options.source.getAttachment({
-                messageId: receipt.messageId,
+              await options.source.getReadyAttachment({
+                messageId: receipt.threadId || receipt.messageId,
                 id: file.providerId,
               }),
             );
@@ -645,16 +520,25 @@ export function makeMailIntake({ store, jira, enroll, screen, identity, now = ()
             incomplete = true;
             continue;
           }
-          await writeFile({
-            status: 'uploading',
-            uploadAttempt: randomUUID(),
+          await assertActive(options);
+          const fingerprint = {
             uploadBytes: bytes.length,
             sha256: createHash('sha256').update(bytes).digest('hex'),
+          };
+          // A withdrawn sibling message can change the group while the same original already exists in Jira.
+          attachmentId = await jira.findAttachment({
+            ...destination,
+            descriptor: { ...file, ...fingerprint },
           });
+          if (attachmentId) {
+            await writeFile({ ...fingerprint, status: 'imported', jiraAttachmentId: attachmentId });
+            continue;
+          }
+          await writeFile({ ...fingerprint, status: 'uploading', uploadAttempt: randomUUID() });
           try {
             await assertActive(options);
             attachmentId = await jira.upload({
-              ...dest,
+              ...destination,
               descriptor: file,
               bytes,
               assertActive: () => assertActive(options),
@@ -678,79 +562,441 @@ export function makeMailIntake({ store, jira, enroll, screen, identity, now = ()
     }
     return { incomplete };
   }
-  async function processMessage(options, id, window, budget) {
-    const digest = hash(options.projectId, options.provider, options.mailboxId, id);
-    const key = receiptKey(options.projectId, digest);
-    const marker = 'appraise-mail-' + digest;
-    let record = await store.read(key);
-    if (record && record.data.state !== 'importing') return {};
-    const proof = hash(options.connectionId, options.folder || '', options.config);
-    if (record?.data.createAttempt && !record.data.issueId) {
-      // A lost write may already be in Jira even when its email has moved or disappeared.
+  const delivery = (options, id) =>
+    'mail-ready-delivery:' +
+    options.projectId +
+    ':' +
+    hash(options.provider, options.mailboxId, id);
+  const validIssue = (id, key) =>
+    typeof id === 'string' && /^\d+$/.test(id) && /^[A-Z][A-Z0-9_]*-\d+$/.test(key || '');
+  async function prepareJob(options, threadReceipt, key, marker, snapshot) {
+    const jobKey =
+      'mail-ready-job:' + options.projectId + ':' + hash(marker, [...snapshot.messageIds].sort());
+    let job = await store.read(jobKey);
+    if (!job) {
+      const parsed = parseMailIntake(snapshot, options.config);
+      if (snapshot.more)
+        parsed.reasons.push(
+          'More approved messages remain in this thread. Review all follow-ups before completing intake.',
+        );
+      const filePages = await writeFilePages(store, jobKey, snapshot.attachments.map(originalFile));
+      const data = {
+        projectId: options.projectId,
+        marker,
+        threadId: snapshot.id,
+        messageId: snapshot.messageIds[0],
+        messageIds: snapshot.messageIds,
+        subject: line(snapshot.subject, 500),
+        from: line(snapshot.from, 600),
+        receivedAt: snapshot.receivedAt,
+        bodyExcerpt: withoutControls(snapshot.body).slice(0, 12000),
+        truncated: snapshot.bodyTruncated || snapshot.body.length > 12000,
+        hasMore: snapshot.more,
+        filePages,
+        ...parsed,
+        sourceReference: 'mail-followup-' + hash(marker, [...snapshot.messageIds].sort()),
+        kind:
+          threadReceipt?.data.issueId || threadReceipt?.data.existingIssueId
+            ? 'followup'
+            : 'initial',
+        state: 'prepared',
+      };
+      job = await save(store, jobKey, null, data);
+    }
+    const base = {
+      ...threadReceipt?.data,
+      projectId: options.projectId,
+      provider: options.provider,
+      mailboxId: options.mailboxId,
+      folder: READY_LABEL,
+      threadId: snapshot.id,
+      marker,
+      state: threadReceipt?.data.state || 'importing',
+    };
+    threadReceipt = await save(store, key, threadReceipt, { ...base, activeJob: jobKey });
+    return { threadReceipt, job, jobKey };
+  }
+  async function recordFollowup(options, job) {
+    const entry = job.data,
+      key = followupLog(options.projectId, entry.issueId),
+      item = 'mail-followup-entry:' + options.projectId + ':' + entry.sourceReference;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (await store.read(item)) return;
+      const head = await store.read(key);
+      const ok = await store.commitRequestClaims([
+        {
+          key,
+          expected: head?.revision || 0,
+          data: { last: item, count: (head?.data.count || 0) + 1 },
+        },
+        {
+          key: item,
+          expected: 0,
+          data: {
+            previous: head?.data.last || '',
+            subject: entry.subject,
+            from: entry.from,
+            receivedAt: entry.receivedAt,
+            messageIds: entry.messageIds,
+            threadId: entry.threadId,
+            noteId: entry.noteId,
+            issueId: entry.issueId,
+            filePages: entry.filePages,
+          },
+        },
+      ]);
+      if (ok) return;
+    }
+    throw Error('Another thread updated this ticket. Retry the follow-up.');
+  }
+  async function ensureFollowup(options, jobKey, job) {
+    const data = job.data;
+    if (data.noteId) return { job };
+    const destination = {
+      projectId: options.projectId,
+      issueId: data.issueId,
+      targetKey: data.targetKey,
+      marker: data.marker,
+      sourceReference: data.sourceReference,
+      assertActive: () => assertActive(options),
+    };
+    let noteId;
+    if (data.commentAttempt) {
+      noteId = await jira.findFollowup(destination);
+      if (!noteId)
+        return {
+          waiting: {
+            kind: 'comment',
+            ref: jobKey,
+            marker: data.marker,
+            issueId: data.issueId,
+            sourceReference: data.sourceReference,
+            confirmationId: data.commentAttempt,
+            reason:
+              'Check the linked Jira ticket for the email follow-up reference before allowing a retry.',
+          },
+        };
+    } else {
+      job = await save(store, jobKey, job, { ...data, commentAttempt: randomUUID() });
+      try {
+        await assertActive(options);
+        noteId = await jira.addFollowup({ ...destination, message: data });
+      } catch (error) {
+        if (error.beforeWrite || error.inactive || error.definitiveRejection)
+          await save(store, jobKey, job, { ...job.data, commentAttempt: null });
+        throw error;
+      }
+    }
+    requireThat(/^\d+$/.test(noteId), 'Jira returned an incomplete follow-up comment receipt.');
+    return { job: await save(store, jobKey, job, { ...job.data, noteId: String(noteId) }) };
+  }
+  async function saveDeliveries(options, messageIds, target) {
+    // Bound each transaction and avoid two sequential KVS requests for every approved native message.
+    for (let start = 0; start < messageIds.length; start += 15) {
+      const keys = messageIds.slice(start, start + 15).map((id) => delivery(options, id));
+      const records = await Promise.all(keys.map((key) => store.read(key)));
+      const writes = [];
+      for (const [index, saved] of records.entries()) {
+        if (!saved) writes.push({ key: keys[index], expected: 0, data: target });
+        else
+          requireThat(
+            saved.data.issueId === target.issueId,
+            'Review competing Jira references for this native email.',
+          );
+      }
+      if (writes.length)
+        requireThat(
+          await store.commitRequestClaims(writes),
+          'The native email delivery changed. Retry the receipt.',
+        );
+    }
+  }
+  async function removeReviewed(options, marker) {
+    return updateHeldMail(store, options.projectId, options.connectionId, async (previous) => {
       await assertActive(options);
-      const reconciliation = await ensureIssue(options, key, record);
-      if (!reconciliation.record) return reconciliation;
-      record = reconciliation.record;
+      return { held: previous.filter((item) => item.marker !== marker) };
+    });
+  }
+  async function markProcessed(options, threadKey, threadReceipt, jobKey, job) {
+    const data = job.data;
+    // Persist delivery receipts before the idempotent provider call. Do not infer the snapshot again after Jira commits.
+    await saveDeliveries(options, data.messageIds, {
+      job: jobKey,
+      issueId: data.issueId,
+      issueKey: data.issueKey,
+    });
+    try {
+      await assertActive(options);
+      await options.source.markProcessing({ id: data.threadId, messageIds: data.messageIds });
+    } catch (error) {
+      if (error.inactive || error.code === 'mail_tags_changed') throw error;
+      return {
+        screening: {
+          stage: 'labels',
+          reason: 'Jira is saved. The next poll will retry the Processing tag.',
+        },
+      };
+    }
+    if (threadReceipt.data.reviewedJob) await removeReviewed(options, data.marker);
+    await save(store, threadKey, threadReceipt, {
+      ...threadReceipt.data,
+      activeJob: null,
+      reviewedJob: null,
+    });
+    return { decision: data.decision, ...(data.hasMore && { more: true }) };
+  }
+  async function commitJob(options, threadKey, threadReceipt, jobKey, job, state, reason) {
+    const issueId = threadReceipt.data.issueId || threadReceipt.data.existingIssueId,
+      issueKey = threadReceipt.data.issueKey || threadReceipt.data.existingIssueKey;
+    requireThat(
+      validIssue(issueId, issueKey),
+      'A confirmed Jira ticket is required before applying the Processing tag.',
+    );
+    const decision = { state, issueKey, ...(reason && { reason }) };
+    job = await save(store, jobKey, job, {
+      ...job.data,
+      state: 'committed',
+      issueId,
+      issueKey,
+      decision,
+      bodyExcerpt: '',
+    });
+    return markProcessed(options, threadKey, threadReceipt, jobKey, job);
+  }
+  async function holdForOffice(
+    options,
+    threadKey,
+    threadReceipt,
+    receipt,
+    reason,
+    reviewId,
+    issueKey,
+  ) {
+    const held = {
+      marker: receipt.marker,
+      subject: receipt.subject,
+      receivedAt: receipt.receivedAt,
+      reason,
+      ...(issueKey && { issueKey }),
+    };
+    await updateHeldMail(store, options.projectId, options.connectionId, async (previous) => {
+      await assertActive(options);
+      return {
+        held: [held, ...previous.filter((entry) => entry.marker !== receipt.marker)]
+          .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))
+          .slice(0, 20),
+      };
+    });
+    const already = threadReceipt?.data.reviewedJob === reviewId;
+    await save(store, threadKey, threadReceipt, {
+      ...threadReceipt?.data,
+      projectId: options.projectId,
+      marker: receipt.marker,
+      reviewedJob: reviewId,
+      activeJob: null,
+      state: 'review',
+    });
+    return already ? {} : { decision: { state: 'review', reason } };
+  }
+  async function adoptHistoricalDelivery(options, threadKey, threadReceipt, marker, snapshot) {
+    const claims = await Promise.all(
+      snapshot.messageIds.map(async (nativeId) => {
+        const digest = hash(options.projectId, options.provider, options.mailboxId, nativeId);
+        const oldKey = receiptKey(options.projectId, digest);
+        const old = (await store.read(oldKey))?.data;
+        if (
+          !old ||
+          old.projectId !== options.projectId ||
+          old.marker !== 'appraise-mail-' + digest ||
+          (old.mailboxId && old.mailboxId !== options.mailboxId) ||
+          (old.provider && old.provider !== options.provider) ||
+          (old.messageId && old.messageId !== nativeId)
+        )
+          return null;
+        const issueId = old.issueId || old.existingIssueId,
+          issueKey = old.issueKey || old.existingIssueKey;
+        if (
+          ['enrolled', 'triage', 'duplicate'].includes(old.state) &&
+          validIssue(issueId, issueKey)
+        )
+          return { nativeId, issueId, issueKey };
+        return old.issueId || old.createAttempt || old.existingIssueId
+          ? { unresolved: true }
+          : null;
+      }),
+    );
+    const history = claims.filter(Boolean);
+    if (!history.length) return null;
+    const destinations = new Set(history.map(({ issueId, issueKey }) => issueId + ':' + issueKey));
+    if (history.some((claim) => claim.unresolved) || destinations.size !== 1) {
+      return holdForOffice(
+        options,
+        threadKey,
+        threadReceipt,
+        { marker, subject: line(snapshot.subject, 500), receivedAt: snapshot.receivedAt },
+        'Check the earlier Jira receipts for this approved thread before opening a valuation.',
+        hash(snapshot.messageIds),
+      );
+    }
+    const { issueId, issueKey } = history[0];
+    await jira.inspectTarget(options.projectId, issueId, issueKey);
+    const nativeIds = history.map((claim) => claim.nativeId);
+    const already = threadReceipt?.data.existingIssueId === issueId;
+    if (!already)
+      threadReceipt = await save(store, threadKey, threadReceipt, {
+        ...threadReceipt?.data,
+        projectId: options.projectId,
+        provider: options.provider,
+        mailboxId: options.mailboxId,
+        threadId: snapshot.id,
+        marker,
+        folder: READY_LABEL,
+        state: 'duplicate',
+        existingIssueId: issueId,
+        existingIssueKey: issueKey,
+      });
+    // Copy the old confirmed delivery identity before marking it. A response loss can only retry the same native IDs.
+    await saveDeliveries(options, nativeIds, { issueId, issueKey });
+    await assertActive(options);
+    await options.source.markProcessing({ id: snapshot.id, messageIds: nativeIds });
+    return {
+      ...(!already && { decision: { state: 'duplicate', issueKey } }),
+      ...(snapshot.more || nativeIds.length < snapshot.messageIds.length ? { more: true } : {}),
+    };
+  }
+  async function processThread(options, id, budget) {
+    const digest = hash('ready-thread', options.projectId, options.provider, options.mailboxId, id),
+      marker = 'appraise-mail-' + digest,
+      key = receiptKey(options.projectId, digest);
+    let threadReceipt = await store.read(key),
+      jobKey = threadReceipt?.data.activeJob,
+      job = jobKey && (await store.read(jobKey));
+    if (job?.data.state === 'committed')
+      return markProcessed(options, key, threadReceipt, jobKey, job);
+    // Finish the exact snapshot whose Jira outcome is already durable, even when the office subsequently edits its labels.
+    if (
+      job?.data.kind === 'initial' &&
+      ['triage', 'enrolled', 'duplicate'].includes(threadReceipt.data.state)
+    )
+      return commitJob(
+        options,
+        key,
+        threadReceipt,
+        jobKey,
+        job,
+        threadReceipt.data.state,
+        threadReceipt.data.reasons?.[0],
+      );
+    if (job?.data.kind === 'followup' && (job.data.noteId || job.data.commentAttempt)) {
+      const recovered = await ensureFollowup(options, jobKey, job);
+      if (recovered.waiting) return recovered;
+      await recordFollowup(options, recovered.job);
+      return commitJob(options, key, threadReceipt, jobKey, recovered.job, 'followup');
+    }
+    if (threadReceipt?.data.createAttempt && !threadReceipt.data.issueId) {
+      await assertActive(options);
+      const reconciled = await ensureIssue(options, key, threadReceipt);
+      if (!reconciled.record) return reconciled;
+      threadReceipt = reconciled.record;
+    }
+    const snapshot = await readySnapshot(options.source, id, options.isActive, budget.until);
+    if (job && (!snapshot || !job.data.messageIds.every((v) => snapshot.messageIds.includes(v)))) {
+      if (!threadReceipt.data.issueId) await releasePreflight(options, key, marker, threadReceipt);
+      await save(store, key, threadReceipt, {
+        ...threadReceipt.data,
+        activeJob: null,
+        ...(threadReceipt.data.issueId &&
+          job.data.kind === 'initial' &&
+          threadReceipt.data.state === 'importing' && {
+            state: 'held',
+            screeningDecision: 'withdrawn',
+            reasons: ['Office approval changed before the email import completed.'],
+          }),
+      });
+      return snapshot?.messageIds.length ? { more: true } : {};
+    }
+    if (!snapshot) {
+      if (threadReceipt?.data.reviewedJob) await removeReviewed(options, marker);
+      return {};
     }
     if (
-      !record?.data.issueId ||
-      record.data.recheckOriginal ||
-      record.data.screenedWith !== proof
+      job &&
+      !job.data.hasMore &&
+      snapshot.messageIds.some((nativeId) => !job.data.messageIds.includes(nativeId))
     ) {
-      const changedScope =
-        record &&
-        (record.data.verifiedFolder !== (options.folder || '') ||
-          (record.data.screenedWith && record.data.screenedWith !== proof));
-      const message = await eligibleMessage(options, id, window, changedScope);
-      if (!message) {
-        if (record?.data.recheckOriginal)
-          return stopBeforeJira(
-            options,
-            key,
-            marker,
-            record,
-            'uncertain',
-            'The existing Jira ticket was recovered, but its original email could not be verified in this mailbox.',
-          );
-        await releasePreflight(options, key, marker, record);
-        return {};
-      }
-      const decision = await classify(options, marker, message);
-      if (!decision) return waitingFor('rovo', 'Waiting for Rovo to screen the email.');
-      if (decision.status !== 'valuation') {
-        const reason =
-          decision.status === 'irrelevant'
-            ? 'Rovo found no new property valuation request.'
-            : 'A new property valuation request could not be confirmed.';
-        return stopBeforeJira(options, key, marker, record, decision.status, reason);
-      }
-      const parsed = parseMailIntake(
-        { ...message, receivedAt: message.receivedAt || message.received },
-        options.config,
-        decision.intake,
+      job = await save(store, jobKey, job, { ...job.data, hasMore: true });
+    }
+    if (!job) {
+      const deliveries = await Promise.all(
+        snapshot.messageIds.map((native) => store.read(delivery(options, native))),
       );
-      if (typeof identity?.screen !== 'function' || typeof identity.bind !== 'function')
-        return waitingForIdentity();
-      // Persist the no-POST receipt before claiming an identity. A crash after reservation
-      // can then release only this marker if the provider loses the original.
-      if (!record)
-        record = await save(store, key, null, {
-          projectId: options.projectId,
+      const deliveredIds = snapshot.messageIds.filter((_, i) => deliveries[i]);
+      if (deliveredIds.length) {
+        await assertActive(options);
+        try {
+          await options.source.markProcessing({ id, messageIds: deliveredIds });
+        } catch (error) {
+          if (error.inactive || error.code === 'mail_tags_changed') throw error;
+          return {
+            screening: { stage: 'labels', reason: 'The next poll will retry the Processing tag.' },
+          };
+        }
+        return deliveredIds.length < snapshot.messageIds.length || snapshot.more
+          ? { more: true }
+          : {};
+      }
+      if (!threadReceipt || (!threadReceipt.data.issueId && !threadReceipt.data.existingIssueId)) {
+        const priorConfirmation = await adoptHistoricalDelivery(
+          options,
+          key,
+          threadReceipt,
           marker,
-          state: 'importing',
-          verifiedFolder: options.folder || '',
-          screenedWith: proof,
+          snapshot,
+        );
+        if (priorConfirmation) return priorConfirmation;
+      }
+      ({ threadReceipt, job, jobKey } = await prepareJob(
+        options,
+        threadReceipt,
+        key,
+        marker,
+        snapshot,
+      ));
+      if (job.data.state === 'committed')
+        return markProcessed(options, key, threadReceipt, jobKey, job);
+    }
+    if (job.data.kind === 'followup') {
+      const issueId = threadReceipt.data.issueId || threadReceipt.data.existingIssueId,
+        targetKey = threadReceipt.data.issueKey || threadReceipt.data.existingIssueKey;
+      requireThat(validIssue(issueId, targetKey), 'Verify the recorded Jira thread target.');
+      if (!job.data.issueId)
+        job = await save(store, jobKey, job, {
+          ...job.data,
+          issueId,
+          issueKey: targetKey,
+          targetKey,
         });
+      const files = await importOriginals(options, jobKey, job, budget);
+      if (files.more || files.waiting) return files;
+      const noted = await ensureFollowup(options, jobKey, job);
+      if (noted.waiting) return noted;
+      job = noted.job;
+      await recordFollowup(options, job);
+      return commitJob(options, key, threadReceipt, jobKey, job, 'followup');
+    }
+    if (threadReceipt.data.existingIssueId)
+      return commitJob(options, key, threadReceipt, jobKey, job, 'duplicate');
+    if (['triage', 'enrolled'].includes(threadReceipt.data.state))
+      return commitJob(options, key, threadReceipt, jobKey, job, threadReceipt.data.state);
+    if (!threadReceipt.data.issueId) {
+      if (!identity?.screen || !identity.bind) return waitingForIdentity();
       let match;
       await assertActive(options);
       try {
         match = await identity.screen({
           projectId: options.projectId,
-          intake: parsed.intake,
+          intake: job.data.intake,
           owner: marker,
-          ...(record?.data.issueId
-            ? { issueId: record.data.issueId, issueKey: record.data.issueKey }
-            : {}),
           isActive: options.isActive,
         });
       } catch (error) {
@@ -758,279 +1004,113 @@ export function makeMailIntake({ store, jira, enroll, screen, identity, now = ()
         return waitingForIdentity();
       }
       await assertActive(options);
-      const knownTicket =
-        match?.state === 'duplicate' ||
-        (match?.state === 'new' && !record?.data.issueId && match.issueId);
       if (
-        knownTicket &&
-        /^\d+$/.test(match.issueId) &&
-        /^[A-Z][A-Z0-9_]*-\d+$/.test(match.issueKey)
-      )
-        return stopBeforeJira(
+        (match?.state === 'duplicate' || (match?.state === 'new' && match.issueId)) &&
+        validIssue(match.issueId, match.issueKey)
+      ) {
+        await jira.inspectTarget(options.projectId, match.issueId, match.issueKey);
+        threadReceipt = await save(store, key, threadReceipt, {
+          ...threadReceipt.data,
+          state: 'duplicate',
+          existingIssueId: match.issueId,
+          existingIssueKey: match.issueKey,
+        });
+        return commitJob(options, key, threadReceipt, jobKey, job, 'duplicate');
+      }
+      if (match?.state === 'review') {
+        const reason =
+          line(match.reason, 300) || 'Compare this approved request with the existing valuation.';
+        return holdForOffice(
           options,
           key,
-          marker,
-          record,
-          'duplicate',
-          'This valuation request already has a Jira ticket.',
-          match,
-        );
-      if (match?.state === 'review') {
-        const reason = line(match.reason, 300) || 'Review a possible duplicate valuation request.';
-        const time = Date.parse(message.receivedAt || message.received);
-        const held = {
-          marker,
-          subject: line(message.subject, 250),
+          threadReceipt,
+          job.data,
           reason,
-          receivedAt: Number.isFinite(time) ? new Date(time).toISOString() : '',
-          ...(/^[A-Z][A-Z0-9_]*-\d+$/.test(match.issueKey || '') && { issueKey: match.issueKey }),
-        };
-        await updateHeldMail(store, options.projectId, options.connectionId, async (previous) => {
-          await assertActive(options);
-          return {
-            held: [held, ...previous.filter((p) => p.marker !== marker)]
-              .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))
-              .slice(0, 20),
-          };
-        });
-        return stopBeforeJira(options, key, marker, record, 'review', reason);
-      }
-      if (
-        match?.state !== 'new' ||
-        knownTicket ||
-        (match.weak !== undefined && typeof match.weak !== 'boolean')
-      )
-        return waitingForIdentity();
-      if (match.weak)
-        parsed.reasons.push(
-          line(match.reason, 300) || 'Confirm the request identity before opening the valuation.',
+          jobKey,
+          validIssue(match.issueId, match.issueKey) ? match.issueKey : '',
         );
-      record = await importingReceipt(
-        options,
-        key,
-        marker,
-        message,
-        parsed,
-        proof,
-        match.reservation,
-        record,
-      );
+      }
+      if (match?.state !== 'new' || match.issueId) return waitingForIdentity();
+      const reasons = [...job.data.reasons];
+      if (match.weak)
+        reasons.push(
+          line(match.reason, 300) || 'Confirm the request identity before opening a case.',
+        );
+      const {
+        subject,
+        from,
+        receivedAt,
+        messageId,
+        messageIds,
+        bodyExcerpt,
+        truncated,
+        intake,
+        filePages,
+      } = job.data;
+      threadReceipt = await save(store, key, threadReceipt, {
+        ...threadReceipt.data,
+        subject,
+        from,
+        receivedAt,
+        messageId,
+        messageIds,
+        bodyExcerpt,
+        truncated,
+        intake,
+        filePages,
+        state: 'importing',
+        reasons,
+        officeOwner: options.ownerId,
+        workType: options.config.workType,
+        ...(match.reservation && { reservation: match.reservation }),
+      });
     }
-    const issue = await ensureIssue(options, key, record);
-    if (!issue.record) return issue;
-    record = issue.record;
-    if (!(await bindExisting(options, record.data))) return waitingForIdentity();
-    const receipt = record.data;
-    const files = await transfer(options, key, record, budget);
+    const created = await ensureIssue(options, key, threadReceipt);
+    if (!created.record) return created;
+    threadReceipt = created.record;
+    if (!(await bindExisting(options, threadReceipt.data))) return waitingForIdentity();
+    const files = await importOriginals(options, key, threadReceipt, budget);
     if (files.more || files.waiting) return files;
-    const reasons = [...receipt.reasons];
-    if (files.incomplete) reasons.push('Review the email attachments marked unavailable.');
-    if (!options.config.offices.includes(receipt.officeOwner))
-      reasons.push('Choose an active office owner for this valuation.');
+    const reasons = [...threadReceipt.data.reasons];
+    if (files.incomplete) reasons.push('Review the original attachments marked unavailable.');
+    if (!options.config.offices.includes(threadReceipt.data.officeOwner))
+      reasons.push('Choose an active office owner.');
     if (!reasons.length) {
       await assertActive(options);
-      await jira.inspect(options.projectId, receipt.issueId, receipt.marker);
+      await jira.inspect(options.projectId, threadReceipt.data.issueId, marker);
       await assertActive(options);
       const result = await enroll({
         projectId: options.projectId,
-        issueId: receipt.issueId,
-        ownerId: receipt.officeOwner,
-        intake: receipt.intake,
+        issueId: threadReceipt.data.issueId,
+        ownerId: threadReceipt.data.officeOwner,
+        intake: threadReceipt.data.intake,
       });
       if (result?.triageReason) reasons.push(line(result.triageReason, 400));
     }
-    let state = 'enrolled';
-    const existingCase =
+    const exists =
       reasons.length &&
-      (await (store.summary || store.read)('case:' + options.projectId + ':' + receipt.issueId));
-    if (reasons.length && !existingCase) {
+      (await (store.summary || store.read)(
+        'case:' + options.projectId + ':' + threadReceipt.data.issueId,
+      ));
+    const state = reasons.length && !exists ? 'triage' : 'enrolled';
+    if (state === 'triage') {
       await assertActive(options);
       await jira.arrangeTriage({
         projectId: options.projectId,
-        issueId: receipt.issueId,
-        marker: receipt.marker,
+        issueId: threadReceipt.data.issueId,
+        marker,
         statusId: options.config.mapping['New request'],
         assertActive: () => assertActive(options),
       });
-      state = 'triage';
     }
-    await save(store, key, record, {
-      ...receipt,
-      reasons,
+    threadReceipt = await save(store, key, threadReceipt, {
+      ...threadReceipt.data,
       state,
+      reasons,
+      bodyExcerpt: '',
     });
-    return {
-      decision: {
-        state,
-        issueKey: receipt.issueKey,
-        ...(reasons.length ? { reason: reasons[0] } : {}),
-      },
-    };
+    return commitJob(options, key, threadReceipt, jobKey, job, state, reasons[0]);
   }
-
-  async function poll(options) {
-    requireThat(
-      /^\d+$/.test(options.projectId) &&
-        options.connectionId &&
-        options.mailboxId &&
-        ['google', 'microsoft'].includes(options.provider),
-      'Invalid mailbox route.',
-    );
-    requireThat(
-      options.config?.offices.includes(options.ownerId),
-      'Choose a configured office user for mailbox intake.',
-    );
-    const key =
-      'mail-poll:' +
-      options.projectId +
-      ':' +
-      hash(options.provider, options.mailboxId, options.folder || '');
-    if (!(await options.isActive())) return { status: 'inactive', processed: 0 };
-    // A distinct OAuth grant for the same mailbox and folder resumes the last cursor.
-    // Different mailboxes and folders keep independent eligibility windows.
-    const generation = generationKey(options.projectId, options.connectionId);
-    const scope = await store.read(generation);
-    if (scope)
-      requireThat(scope.data.cursorKey === key, 'Mailbox scope changed. Reconnect the mailbox.');
-    else {
-      try {
-        await save(store, generation, null, { cursorKey: key });
-      } catch (error) {
-        if ((await store.read(generation))?.data.cursorKey !== key) throw error;
-      }
-    }
-    let cursor = await store.read(key);
-    const timestamp = new Date(now()).getTime();
-    const lease = randomUUID();
-    let data = cursor?.data || { from: new Date(options.connectedAt).getTime(), processed: 0 };
-    requireThat(Number.isFinite(data.from), 'Invalid mailbox connection time.');
-    if (!(await options.isActive())) return { status: 'inactive', processed: 0 };
-    if (data.lease?.until > timestamp) return { status: 'busy', processed: 0 };
-    if (!data.before && data.from >= timestamp) return { status: 'idle', processed: 0 };
-    try {
-      cursor = await save(store, key, cursor, {
-        ...data,
-        before: data.before || timestamp,
-        lease: { id: lease, until: timestamp + 180000 },
-      });
-    } catch (error) {
-      if ((await store.read(key))?.data.lease?.until > timestamp)
-        return { status: 'busy', processed: 0 };
-      throw error;
-    }
-    let processed = 0;
-    async function advance(changes) {
-      cursor = await save(store, key, cursor, { ...cursor.data, ...changes });
-    }
-    try {
-      data = cursor.data;
-      if (!data.ids) {
-        await assertActive(options);
-        let page;
-        try {
-          page = await options.source.listMessages({
-            after: data.from,
-            before: data.before,
-            pageToken: data.pageToken || '',
-          });
-        } catch (error) {
-          if (!data.pageToken || (error.status !== 400 && error.status !== 410)) throw error;
-          // Restart an expired provider page within the same fixed window. Receipts deduplicate it.
-          await advance({ pageToken: '', ids: null, nextPageToken: '', index: 0 });
-          return { status: 'progress', processed: 0 };
-        }
-        requireThat(
-          Array.isArray(page.ids) &&
-            page.ids.length <= 100 &&
-            page.ids.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 8192),
-          'Invalid mailbox message page.',
-        );
-        const next = page.nextPageToken || '';
-        requireThat(
-          typeof next === 'string' && next.length <= 12000 && (!next || next !== data.pageToken),
-          'Invalid mailbox continuation.',
-        );
-        await advance({ ids: page.ids, nextPageToken: next, index: 0 });
-      }
-      const budget = { files: batchSize(options.maxFiles, 4) };
-      const messages = batchSize(options.maxMessages, 5);
-      // A slow screening job can wait while other messages on this provider page proceed.
-      // Retry each deferred message at most once per poll, rotating ones still outstanding.
-      const retry = [...(cursor.data.deferred || [])];
-      for (let attempts = 0; attempts < messages; attempts++) {
-        const fresh = cursor.data.index < cursor.data.ids.length;
-        const index = fresh ? cursor.data.index : retry.shift();
-        if (index === undefined) break;
-        await assertActive(options);
-        const result = await processMessage(options, cursor.data.ids[index], cursor.data, budget);
-        if (result.waiting) {
-          await advance({ waiting: result.waiting, screening: null });
-          return { status: 'waiting', processed, reason: result.waiting.reason };
-        }
-        if (result.more) {
-          if (cursor.data.waiting) await advance({ waiting: null });
-          return { status: 'progress', processed };
-        }
-        const position = fresh ? { index: index + 1 } : {};
-        const other = (cursor.data.deferred || []).filter((i) => i !== index);
-        if (result.screening) {
-          await advance({
-            ...position,
-            deferred: [...other, index],
-            screening: result.screening,
-            waiting: null,
-          });
-          continue;
-        }
-        const decision = result.decision;
-        const outcomes = { ...cursor.data.outcomes };
-        if (decision) outcomes[decision.state] = (outcomes[decision.state] || 0) + 1;
-        processed++;
-        await advance({
-          ...position,
-          processed: cursor.data.processed + 1,
-          deferred: other,
-          waiting: null,
-          screening: other.length ? cursor.data.screening : null,
-          ...(decision ? { outcomes, lastDecision: decision } : {}),
-        });
-      }
-      if (cursor.data.deferred?.length)
-        return {
-          status: 'screening',
-          processed,
-          reason: cursor.data.screening?.reason || 'Waiting for mailbox screening.',
-        };
-      if (cursor.data.index < cursor.data.ids.length) return { status: 'progress', processed };
-      await assertActive(options);
-      if (cursor.data.nextPageToken) {
-        await advance({
-          pageToken: cursor.data.nextPageToken,
-          ids: null,
-          nextPageToken: '',
-          index: 0,
-        });
-        return { status: 'progress', processed };
-      }
-      await advance({
-        from: cursor.data.before,
-        before: null,
-        ids: null,
-        pageToken: '',
-        nextPageToken: '',
-        index: 0,
-      });
-      return { status: 'complete', processed };
-    } catch (error) {
-      if (error.inactive) return { status: 'inactive', processed };
-      throw error;
-    } finally {
-      const latest = await store.read(key);
-      if (latest?.data.lease?.id === lease)
-        await save(store, key, latest, { ...latest.data, lease: null });
-    }
-  }
-
   // The caller verifies project-administrator permission and explicit confirmation. Only reset
   // the stalled operation if the current receipt still matches what the admin just inspected.
   async function confirmAbsent({ projectId, connectionId, marker, confirmationId, isActive }) {
@@ -1052,7 +1132,7 @@ export function makeMailIntake({ store, jira, enroll, screen, identity, now = ()
     requireThat(
       record?.data.projectId === projectId &&
         record.data.marker === marker &&
-        record.data.state === 'importing',
+        ['importing', 'prepared'].includes(record.data.state),
       'Invalid mail reconciliation.',
     );
     if (wait.kind === 'issue') {
@@ -1061,12 +1141,35 @@ export function makeMailIntake({ store, jira, enroll, screen, identity, now = ()
         'Refresh the ticket receipt.',
       );
       if (!(await jira.findIssue(projectId, marker))) {
+        requireThat(await isActive(), 'Reconnect the mailbox first.');
         const reset = await save(store, wait.ref, record, { ...record.data, createAttempt: false });
         await releasePreflight({ projectId, isActive }, wait.ref, marker, reset);
       }
+    } else if (wait.kind === 'comment') {
+      const receipt = record.data;
+      requireThat(
+        receipt.kind === 'followup' &&
+          receipt.issueId === wait.issueId &&
+          receipt.commentAttempt === confirmationId &&
+          receipt.sourceReference === wait.sourceReference,
+        'Refresh the follow-up receipt.',
+      );
+      const found = await jira.findFollowup({
+        projectId,
+        issueId: wait.issueId,
+        targetKey: receipt.targetKey,
+        marker,
+        sourceReference: wait.sourceReference,
+      });
+      if (!found) {
+        requireThat(await isActive(), 'Reconnect the mailbox first.');
+        await save(store, wait.ref, record, { ...receipt, commentAttempt: null });
+      }
     } else {
       requireThat(
-        record.data.issueId === wait.issueId && record.data.filePages.includes(wait.pageKey),
+        wait.kind === 'attachment' &&
+          record.data.issueId === wait.issueId &&
+          record.data.filePages.includes(wait.pageKey),
         'Invalid attachment receipt.',
       );
       const page = await store.read(wait.pageKey);
@@ -1076,8 +1179,15 @@ export function makeMailIntake({ store, jira, enroll, screen, identity, now = ()
         'Refresh the attachment receipt.',
       );
       if (
-        !(await jira.findAttachment({ projectId, issueId: wait.issueId, marker, descriptor: file }))
+        !(await jira.findAttachment({
+          projectId,
+          issueId: wait.issueId,
+          targetKey: record.data.targetKey,
+          marker,
+          descriptor: file,
+        }))
       ) {
+        requireThat(await isActive(), 'Reconnect the mailbox first.');
         const rows = [...page.data.rows];
         rows[wait.index] = { ...file, status: 'pending' };
         await save(store, wait.pageKey, page, { rows });
@@ -1086,6 +1196,7 @@ export function makeMailIntake({ store, jira, enroll, screen, identity, now = ()
     await save(store, key, cursor, { ...cursor.data, waiting: null });
     return true;
   }
+  const poll = makeReadyPoll({ store, now, processThread, generationKey, hash, save });
   return {
     poll,
     confirmAbsent,

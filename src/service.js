@@ -30,8 +30,10 @@ const importingMail = () => ({ state: 'importing', intake: {}, attachments: [], 
 const heldMail = (mail) =>
   mail?.state === 'held' ||
   ['irrelevant', 'uncertain', 'review', 'duplicate'].includes(mail?.screeningDecision);
-const heldMessage =
-  'This Jira ticket was held after mail screening. A valuation cannot be opened on this ticket.';
+const heldMessage = (mail) =>
+  mail?.screeningDecision === 'withdrawn'
+    ? 'The office withdrew the ready-for-processing tag before intake finished.'
+    : 'This Jira ticket was held after mail screening. A valuation cannot be opened on this ticket.';
 function embeddedExhibits(c, r, doc) {
   const ids = new Set(),
     snapshot = c.submissions.find((s) => s.version === r.submission);
@@ -234,10 +236,7 @@ export function makeService(api, store, now = () => new Date()) {
       issue,
       record,
       sources,
-      mail:
-        ws.roles.office && (c.mailIntake || hasMailLabel(issue))
-          ? await readMailProvenance(store, issue.projectId, issue.id)
-          : null,
+      mail: ws.roles.office ? await readMailProvenance(store, issue.projectId, issue.id) : null,
       review,
       draftCheck,
       criteria,
@@ -306,7 +305,9 @@ export function makeService(api, store, now = () => new Date()) {
             bank: mail?.intake?.bank || '',
             status: 'New request',
             phase: heldMail(mail)
-              ? 'Held after mail screening'
+              ? mail.screeningDecision === 'withdrawn'
+                ? 'Office tag withdrawn'
+                : 'Held after mail screening'
               : mail?.state === 'triage'
                 ? 'Office triage'
                 : 'Importing email',
@@ -714,7 +715,7 @@ export function makeService(api, store, now = () => new Date()) {
     }
     if (record) return existingEnrollment(record);
     const mail = await readMailSummary(store, issue.projectId, issue.id);
-    requireThat(!heldMail(mail), heldMessage);
+    requireThat(!heldMail(mail), heldMessage(mail));
     requireThat(
       !(mail || hasMailLabel(issue)) || mail?.state === 'triage',
       'The email and its original attachments are still importing. Refresh before completing intake.',
@@ -778,7 +779,7 @@ export function makeService(api, store, now = () => new Date()) {
       }
       return { id: issue.id, existing: true };
     }
-    requireThat(!heldMail(mail), heldMessage);
+    requireThat(!heldMail(mail), heldMessage(mail));
     requireThat(mail.state === 'importing', 'A pending email receipt is required.');
     if (issue.assignee !== ownerId || !config.types.includes(mail.intake.type))
       return { triageReason: 'Confirm the office assignment and enabled property type.' };

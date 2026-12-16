@@ -32,7 +32,6 @@ for (const method of methods)
     const ext = context.extension || {};
     const ctx = {
       accountId: context.accountId,
-      cloudId: context.cloudId,
       projectId: String(ext.project?.id || ''),
       projectKey: ext.project?.key,
       issueId: ext.issue?.id ? String(ext.issue.id) : '',

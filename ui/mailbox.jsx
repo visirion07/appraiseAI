@@ -2,8 +2,9 @@ import React, { useEffect, useId, useState } from 'react';
 import { call, openPath } from 'appraise-host';
 import { Button, Input, Link, Notice, personLabel, personLabels } from './shared.jsx';
 
+import { READY_LABEL, PROCESSING_LABEL, TAGGED_WORKFLOW } from '../src/mail-tags.js';
+
 const providers = { google: 'Google Gmail', microsoft: 'Microsoft 365' };
-const defaultFolder = { google: 'INBOX', microsoft: 'inbox' };
 function dateTime(value) {
   const ms = Date.parse(value);
   return Number.isFinite(ms)
@@ -14,18 +15,20 @@ function dateTime(value) {
     : '';
 }
 function sourceLabel(provider, folder) {
+  if (folder === READY_LABEL) return ['Office tag', READY_LABEL];
   if (provider === 'google' && folder?.startsWith('to:'))
     return ['Recipient address', folder.slice(3)];
   return [provider === 'google' ? 'Gmail label' : 'Mail folder', folder];
 }
-function GmailAccess({ byRecipient }) {
+function MailAccess({ provider }) {
   return (
     <p>
-      Google grants read-only access to the entire signed-in Gmail mailbox. appraise.ai imports only
-      new messages{' '}
-      {byRecipient ? 'delivered to the selected tagged recipient' : 'with the selected Gmail label'}
-      . Your firm can connect a dedicated valuation mailbox to keep other mail outside this
-      permission.
+      {provider === 'google'
+        ? 'Google grants Gmail read and modify access across the selected mailbox.'
+        : 'Microsoft grants Mail.ReadWrite across the selected mailbox.'}{' '}
+      The app reads messages marked <strong>{READY_LABEL}</strong> and adds{' '}
+      <strong>{PROCESSING_LABEL}</strong> after Jira records the intake. You can connect a dedicated
+      office mailbox.
     </p>
   );
 }
@@ -45,9 +48,12 @@ function consentLink(name, address) {
 }
 function MailRecovery({ waiting, projectId, recover }) {
   const [checked, setChecked] = useState('');
-  const file = Boolean(waiting.issueId);
+  const kind = waiting.kind || (waiting.issueId ? 'attachment' : 'issue');
+  const file = kind === 'attachment';
+  const item = kind === 'comment' ? 'follow-up comment' : file ? 'attachment' : 'ticket';
   const validMarker =
     /^appraise-mail-[a-f0-9]{64}$/.test(waiting.marker) && /^\d+$/.test(projectId);
+  const knownIssue = /^\d+$/.test(waiting.issueId || '');
   return (
     <div className="source">
       <h3>Check the Jira receipt</h3>
@@ -56,7 +62,13 @@ function MailRecovery({ waiting, projectId, recover }) {
         <Link
           to={
             '/issues/?jql=' +
-            encodeURIComponent('project = ' + projectId + ' AND labels = "' + waiting.marker + '"')
+            encodeURIComponent(
+              'project = ' +
+                projectId +
+                (knownIssue
+                  ? ' AND id = ' + waiting.issueId
+                  : ' AND labels = "' + waiting.marker + '"'),
+            )
           }
         >
           Find the ticket in Jira
@@ -76,18 +88,19 @@ function MailRecovery({ waiting, projectId, recover }) {
           </>
         )}
       </dl>
-      <p>
-        If the {file ? 'attachment' : 'ticket'} is already in Jira, select Poll now to pick up its
-        receipt.
-      </p>
+      {kind === 'comment' && (
+        <p>
+          Look for <code>{waiting.sourceReference}</code> in the ticket's comments.
+        </p>
+      )}
+      <p>If the {item} is already in Jira, select Poll now to pick up its receipt.</p>
       <label className="check">
         <input
           type="checkbox"
           checked={checked === waiting.confirmationId}
           onChange={(e) => setChecked(e.target.checked ? waiting.confirmationId : '')}
         />
-        I checked Jira and the {file ? 'named attachment' : 'ticket with this receipt label'} is
-        absent.
+        I checked Jira and the {item} with this reference is absent.
       </label>
       <Button
         disabled={!waiting.confirmationId || checked !== waiting.confirmationId}
@@ -109,7 +122,7 @@ const outcomes = {
   progress: 'More mail to process',
   complete: 'Polling window completed',
   busy: 'Poll already in progress',
-  screening: 'Checking matched email',
+  screening: 'Intake waiting to retry',
   waiting: 'Waiting for Jira',
   inactive: 'Connection inactive',
   error: 'Poll failed',
@@ -117,51 +130,12 @@ const outcomes = {
   ownerRequired: 'Office assignee needs updating',
 };
 const decisionLabels = {
-  irrelevant: 'Unrelated mail skipped',
-  uncertain: 'Relevance unclear',
+  followup: 'Follow-ups added to existing tickets',
   duplicate: 'Existing valuation found',
   review: 'Possible duplicate held',
   triage: 'Sent to office triage',
   enrolled: 'Valuation opened',
 };
-function ScreeningFlowSettings({ configured, projectId, projectKey, save }) {
-  const [url, setUrl] = useState('');
-  const [token, setToken] = useState('');
-  async function submit() {
-    if (await save(url.trim(), token.trim())) {
-      setUrl('');
-      setToken('');
-    }
-  }
-  return (
-    <details className="source">
-      <summary>Rovo screening flow · {configured ? 'Configured' : 'Setup needed'}</summary>
-      <p>
-        Copy the incoming webhook URL and secret from this project's mail screening flow in Jira
-        Automation. Use project ID <strong>{projectId}</strong> in both appraise.ai actions. Forge
-        sends an empty notification when a matched email is ready for Rovo.
-      </p>
-      {projectKey && (
-        <Link
-          to={'/jira/software/projects/' + encodeURIComponent(projectKey) + '/settings/automation'}
-        >
-          Open project automation
-        </Link>
-      )}
-      <Input label="Jira Automation webhook URL" value={url} type="url" onChange={setUrl} />
-      <Input
-        label="Jira Automation webhook secret"
-        value={token}
-        type="password"
-        autoComplete="new-password"
-        onChange={setToken}
-      />
-      <Button disabled={!url.trim() || !token.trim()} onClick={submit}>
-        Save screening flow
-      </Button>
-    </details>
-  );
-}
 function PollStatus({ status, projectId, recover }) {
   const { progress, lastRun } = status;
   if (!progress && !lastRun) return null;
@@ -188,7 +162,7 @@ function PollStatus({ status, projectId, recover }) {
           <>
             <dt>Processed through</dt>
             <dd>{dateTime(progress.cursor)}</dd>
-            <dt>Messages processed</dt>
+            <dt>Intake results recorded</dt>
             <dd>{progress.processed}</dd>
             {Object.entries(decisionLabels).map(([key, label]) =>
               progress.outcomes?.[key] > 0 ? (
@@ -200,7 +174,7 @@ function PollStatus({ status, projectId, recover }) {
             )}
             {lastDecision && decisionLabels[lastDecision.state] && (
               <>
-                <dt>Last email decision</dt>
+                <dt>Latest intake</dt>
                 <dd>
                   {decisionLabels[lastDecision.state]}
                   {lastDecision.reason && ' · ' + lastDecision.reason}
@@ -215,12 +189,9 @@ function PollStatus({ status, projectId, recover }) {
             )}
             {progress.screening && (
               <>
-                <dt>Pending check</dt>
+                <dt>Pending step</dt>
                 <dd>
-                  {progress.screening.reason ||
-                    (progress.screening.stage === 'rovo'
-                      ? 'Waiting for the Mailbox Valuation Screener in Jira Automation.'
-                      : 'Checking for an existing valuation.')}
+                  {progress.screening.reason || 'The next poll will resume this conversation.'}
                 </dd>
               </>
             )}
@@ -268,9 +239,6 @@ export function Mailbox({ ws, run, configure }) {
   const [loading, setLoading] = useState(true);
   const [names, setNames] = useState(null);
   const [provider, setProvider] = useState('');
-  const [googleSource, setGoogleSource] = useState('label');
-  const [folder, setFolder] = useState('');
-  const [recipient, setRecipient] = useState('');
   const [ownerId, setOwner] = useState('');
   const [consent, setConsent] = useState(null);
 
@@ -300,18 +268,16 @@ export function Mailbox({ ws, run, configure }) {
     if (!data.pending) setConsent(null);
   }
   const action = (method, args = {}) => run(async () => acceptStatus(await call(method, args)));
-  const receiveByAddress = provider === 'google' && googleSource === 'recipient';
-  const selectedFolder = receiveByAddress ? 'to:' + recipient.trim() : folder.trim();
-  const targetReady = receiveByAddress
-    ? /^[^+@\s]+\+[^+@\s]+@[^@\s]+\.[^@\s]+$/.test(recipient.trim())
-    : Boolean(selectedFolder);
   const connectedOrPending =
     status && (status.connected || status.pending || status.needsReconnect);
-  const [activeSourceLabel, activeSource] = sourceLabel(status?.provider, status?.folder);
   const credentialPrefix = provider === 'google' ? 'APPRAISE_GOOGLE' : 'APPRAISE_MICROSOFT';
   const connect = () =>
     run(async () => {
-      const request = await call('mailboxConnect', { provider, folder: selectedFolder, ownerId });
+      const request = await call('mailboxConnect', {
+        provider,
+        ownerId,
+        workflow: TAGGED_WORKFLOW,
+      });
       const url = consentLink(provider, request.url);
       setConsent({ url, expiresAt: request.expiresAt });
       const next = await call('mailboxStatus');
@@ -336,19 +302,6 @@ export function Mailbox({ ws, run, configure }) {
       ) : (
         <>
           {status.previewMessage && <Notice>{status.previewMessage}</Notice>}
-          {typeof status.screeningFlowReady === 'boolean' && (
-            <ScreeningFlowSettings
-              configured={status.screeningFlowReady}
-              projectId={ws.projectId}
-              projectKey={ws.projectKey}
-              save={(url, token) =>
-                run(async () => {
-                  acceptStatus(await call('mailboxSetScreeningFlow', { url, token }));
-                  return true;
-                })
-              }
-            />
-          )}
           <p role="status">
             {status.connected
               ? 'Mailbox intake is connected.'
@@ -359,10 +312,10 @@ export function Mailbox({ ws, run, configure }) {
                   : 'Mailbox intake is off.'}
           </p>
           <p>
-            Rovo checks the subject and an excerpt of each matching email for a valuation request.
-            The app skips unrelated mail and checks existing cases for duplicates. A new request
-            with missing details goes to the office. The field case document starts when the request
-            is unique and its required details are complete.
+            In the office mailbox, tag an email or a conversation <strong>{READY_LABEL}</strong>{' '}
+            when the instruction is complete. Every five minutes, the app checks newly tagged mail.
+            The tagged messages in one conversation go to the same Jira ticket. A later tagged reply
+            updates that ticket.
           </p>
           {!ws.config.offices.length && (
             <Notice>
@@ -384,8 +337,10 @@ export function Mailbox({ ws, run, configure }) {
                     <dd>{status.mailboxAddress}</dd>
                   </>
                 )}
-                <dt>{activeSourceLabel}</dt>
-                <dd>{activeSource}</dd>
+                <dt>Office tag</dt>
+                <dd>{READY_LABEL}</dd>
+                <dt>Added after intake</dt>
+                <dd>{PROCESSING_LABEL}</dd>
                 <dt>Office assignee</dt>
                 <dd>{personLabel(names, status.ownerId)}</dd>
                 {status.connectedAt && (
@@ -395,9 +350,7 @@ export function Mailbox({ ws, run, configure }) {
                   </>
                 )}
               </dl>
-              {status.provider === 'google' && (
-                <GmailAccess byRecipient={status.folder?.startsWith('to:')} />
-              )}
+              {status.provider && <MailAccess provider={status.provider} />}
               {status.pending && (
                 <Notice>
                   Finish consent with your provider, then refresh the mailbox status in Jira.
@@ -410,7 +363,8 @@ export function Mailbox({ ws, run, configure }) {
               )}
               {status.needsReconnect && (
                 <Notice warn>
-                  Disconnect this grant, then connect the mailbox again to authorize polling.
+                  Disconnect the old grant and reconnect to allow the app to mark messages as
+                  processing.
                 </Notice>
               )}
               <div className="actions">
@@ -437,11 +391,7 @@ export function Mailbox({ ws, run, configure }) {
                     { value: '', label: 'Select a provider' },
                     ...Object.entries(providers).map(([value, label]) => ({ value, label })),
                   ]}
-                  onChange={(value) => {
-                    setProvider(value);
-                    setFolder(defaultFolder[value] || '');
-                    setGoogleSource('label');
-                  }}
+                  onChange={setProvider}
                 />
                 <Input
                   label="Office assignee"
@@ -455,43 +405,8 @@ export function Mailbox({ ws, run, configure }) {
                   ]}
                   onChange={setOwner}
                 />
-                {provider === 'google' && (
-                  <Input
-                    label="Gmail source"
-                    value={googleSource}
-                    options={[
-                      { value: 'label', label: 'Gmail label' },
-                      { value: 'recipient', label: 'Recipient address' },
-                    ]}
-                    onChange={setGoogleSource}
-                  />
-                )}
-                {receiveByAddress ? (
-                  <Input
-                    label="Recipient address"
-                    type="email"
-                    value={recipient}
-                    onChange={setRecipient}
-                    maxLength={254}
-                    placeholder="team+valuations@example.org"
-                    help="Add a +tag to the primary address of the Google mailbox you will connect."
-                  />
-                ) : (
-                  provider && (
-                    <Input
-                      label={provider === 'google' ? 'Gmail label ID' : 'Microsoft folder ID'}
-                      value={folder}
-                      onChange={setFolder}
-                      help={
-                        provider === 'google'
-                          ? 'Use INBOX or the ID of a dedicated Gmail label.'
-                          : 'Use inbox or the ID of a dedicated mail folder.'
-                      }
-                    />
-                  )
-                )}
               </div>
-              {provider === 'google' && <GmailAccess byRecipient={receiveByAddress} />}
+              {provider && <MailAccess provider={provider} />}
               {provider && !status.ready?.[provider] && (
                 <Notice>
                   The app owner can enable {providers[provider]} by setting{' '}
@@ -502,9 +417,7 @@ export function Mailbox({ ws, run, configure }) {
               )}
               <Button
                 kind="primary"
-                disabled={
-                  !status.ready?.[provider] || !ws.config.offices.includes(ownerId) || !targetReady
-                }
+                disabled={!status.ready?.[provider] || !ws.config.offices.includes(ownerId)}
                 onClick={connect}
               >
                 Connect mailbox
@@ -547,41 +460,80 @@ export function Mailbox({ ws, run, configure }) {
   );
 }
 
+function MailFiles({ files }) {
+  if (!files?.length) return null;
+  return (
+    <ul>
+      {files.map((file) => (
+        <li key={file.providerId}>
+          {file.jiraAttachmentId && /^\d+$/.test(file.jiraAttachmentId) ? (
+            <Link to={'/rest/api/3/attachment/content/' + file.jiraAttachmentId}>
+              {file.originalName}
+            </Link>
+          ) : (
+            file.originalName
+          )}
+          {' · ' + file.status}
+          {file.reason && ' · ' + file.reason}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function MailOrigin({ mail }) {
   const [source, value] = sourceLabel(mail.provider, mail.folder);
   return (
     <details className="panel">
-      <summary>Original intake email</summary>
-      <dl>
-        <dt>Subject</dt>
-        <dd>{mail.subject}</dd>
-        <dt>Sender</dt>
-        <dd>{mail.from}</dd>
-        <dt>Received</dt>
-        <dd>{dateTime(mail.receivedAt)}</dd>
-        <dt>Provider</dt>
-        <dd>{providers[mail.provider] || mail.provider}</dd>
-        <dt>{source}</dt>
-        <dd>{value}</dd>
-        <dt>Provider message ID</dt>
-        <dd>{mail.messageId}</dd>
-      </dl>
-      {!!mail.attachments?.length && (
-        <ul>
-          {mail.attachments.map((file) => (
-            <li key={file.providerId}>
-              {file.jiraAttachmentId && /^\d+$/.test(file.jiraAttachmentId) ? (
-                <Link to={'/rest/api/3/attachment/content/' + file.jiraAttachmentId}>
-                  {file.originalName}
-                </Link>
-              ) : (
-                file.originalName
-              )}
-              {' · ' + file.status}
-              {file.reason && ' · ' + file.reason}
-            </li>
-          ))}
-        </ul>
+      <summary>
+        {mail.threadId && mail.state !== 'followup'
+          ? 'Intake conversation'
+          : mail.messageId
+            ? 'Original intake email'
+            : 'Email follow-ups'}
+      </summary>
+      {mail.state !== 'followup' && (mail.threadId || mail.messageId) && (
+        <>
+          <dl>
+            <dt>Subject</dt>
+            <dd>{mail.subject}</dd>
+            <dt>Sender</dt>
+            <dd>{mail.from}</dd>
+            <dt>Received</dt>
+            <dd>{dateTime(mail.receivedAt)}</dd>
+            <dt>Provider</dt>
+            <dd>{providers[mail.provider] || mail.provider}</dd>
+            <dt>{source}</dt>
+            <dd>{value}</dd>
+            {mail.threadId && (
+              <>
+                <dt>Conversation ID</dt>
+                <dd>{mail.threadId}</dd>
+              </>
+            )}
+            <dt>{mail.messageIds?.length ? 'Tagged messages' : 'Provider message ID'}</dt>
+            <dd>{mail.messageIds?.length ? mail.messageIds.join(', ') : mail.messageId}</dd>
+          </dl>
+          <MailFiles files={mail.attachments} />
+        </>
+      )}
+      {!!mail.followups?.length && (
+        <>
+          <h3>
+            {mail.followupCount > mail.followups.length
+              ? `Latest ${mail.followups.length} of ${mail.followupCount} tagged updates`
+              : 'Tagged replies'}
+          </h3>
+          <ul>
+            {mail.followups.map((reply) => (
+              <li key={reply.noteId || reply.messageIds.join(',')}>
+                <strong>{reply.subject || 'Follow-up'}</strong> · {reply.from} ·{' '}
+                {dateTime(reply.receivedAt)}
+                <MailFiles files={reply.attachments} />
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </details>
   );

@@ -3,7 +3,6 @@ import {
   agentContext, handler, reportInput, reportResult, draftingTask, knowledgeAction,
 } from '../src/index.js';
 import { mailCallback, pollMailboxes, mailboxResolver } from '../src/mail-runtime.js';
-import { claimCandidate, saveDecision } from '../src/mail-screening-runtime.js';
 
 const result = await validate();
 if (!result.success) {
@@ -12,7 +11,7 @@ if (!result.success) {
 } else if (
   ![
     agentContext, handler, reportInput, reportResult, draftingTask, knowledgeAction,
-    mailCallback, pollMailboxes, mailboxResolver, claimCandidate, saveDecision,
+    mailCallback, pollMailboxes, mailboxResolver,
   ].every((fn) => typeof fn === 'function')
 )
   throw Error('All configured Forge handlers are required.');

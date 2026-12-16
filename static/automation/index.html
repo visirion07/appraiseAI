@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Appraisal Automation action</title>
+    <title>Save Rovo appraisal draft</title>
   </head>
   <body>
     <form>
@@ -14,33 +14,6 @@
         <label>Rovo draft<br /><input name="response" value="{{agentResponse}}" required /></label>
       </p>
     </form>
-    <template id="claim-mail-candidate">
-      <p>
-        <label
-          >Numeric Jira project ID<br /><input name="projectId" inputmode="numeric" required
-        /></label>
-      </p>
-    </template>
-    <template id="save-mail-decision">
-      <p>
-        <label
-          >Numeric Jira project ID<br /><input name="projectId" inputmode="numeric" required
-        /></label>
-      </p>
-      <p>
-        <label
-          >Screening reference<br /><input
-            name="reference"
-            value="{{createdAppraisalCandidate.reference}}"
-            required
-        /></label>
-      </p>
-      <p>
-        <label
-          >Rovo decision<br /><input name="response" value="{{agentResponse}}" required
-        /></label>
-      </p>
-    </template>
     <script src="./config.js"></script>
   </body>
 </html>

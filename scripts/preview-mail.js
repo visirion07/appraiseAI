@@ -1,108 +1,97 @@
 import { createHash } from 'node:crypto';
 import { makeMailControl } from '../src/mail-control.js';
 import { attachmentName } from '../src/mail-jira.js';
-import { makeMailScreening } from '../src/mail-screening.js';
+import { READY_LABEL, PROCESSING_LABEL } from '../src/mail-tags.js';
 import { makeRequestIdentity } from '../src/request-identity.js';
 import { makeService } from '../src/service.js';
 import { team } from './fixture.js';
 
 const projectId = '20';
-const recipient = 'demo+valuations@example.org';
 const sampleFile = Buffer.from(
   'Fictional bank instruction. Please inspect the property for a mortgage valuation.\n',
 );
 
 function demoMessages(start) {
-  const header = { from: 'Fictional loan desk <desk@example.org>', eligible: true };
-  const instruction = 'Please prepare a mortgage valuation for this property.';
-  const complete = {
-    ...header,
-    id: 'fictional-mail-1',
-    subject: 'Fictional mortgage valuation instruction',
-    receivedAt: new Date(start - 2500).toISOString(),
-    reply: { decision: 'valuation', evidence: instruction },
-    body: [
-      instruction,
-      'Reference: INTAKE-DEMO-18',
-      'Requester: Meridian Bank',
-      'Applicant: Fictional borrower',
-      'Property address: 18 Fictional Park Road, Jaipur',
-      'Property ID: MAIL-DEMO-18',
-      'Property type: Independent house',
-      'Purpose: Mortgage',
-      'Inspection territory: Jaipur West',
-    ].join('\n'),
-    attachments: [
-      {
-        id: 'sample-instruction',
-        name: 'sample-instruction.txt',
-        mime: 'text/plain',
-        size: sampleFile.length,
-      },
-    ],
+  const ready = {
+    from: 'Fictional loan desk <desk@example.org>',
+    labels: [READY_LABEL],
+    taggedAt: start - 1000,
+    attachments: [],
   };
-  const incomplete =
-    'Please arrange a property valuation. The address and visit details will follow.';
-  const lunch = 'Please choose your lunch for Friday.';
+  const particulars = [
+    'Property address: 18 Fictional Park Road, Jaipur',
+    'Property ID: MAIL-DEMO-18',
+    'Property type: Independent house',
+    'Purpose: Mortgage',
+  ].join('\n');
+  const instruction = [
+    'Please prepare a mortgage valuation for this property.',
+    'Reference: INTAKE-DEMO-18',
+    'Requester: Meridian Bank',
+    'Applicant: Fictional borrower',
+  ].join('\n');
   return [
-    complete,
     {
-      ...header,
+      ...ready,
+      id: 'fictional-mail-1',
+      threadId: 'fictional-thread-1',
+      subject: 'Fictional mortgage valuation instruction',
+      receivedAt: new Date(start - 7 * 86400000).toISOString(),
+      body: instruction,
+      attachments: [
+        {
+          id: 'sample-instruction',
+          name: 'sample-instruction.txt',
+          mime: 'text/plain',
+          size: sampleFile.length,
+        },
+      ],
+    },
+    {
+      ...ready,
+      id: 'fictional-mail-1-reply',
+      threadId: 'fictional-thread-1',
+      subject: 'Re: Fictional mortgage valuation instruction',
+      receivedAt: new Date(start - 2 * 86400000).toISOString(),
+      body: particulars,
+    },
+    {
+      ...ready,
       id: 'fictional-mail-2',
+      threadId: 'fictional-thread-2',
       subject: 'Fictional request awaiting property details',
       receivedAt: new Date(start - 2000).toISOString(),
-      body: incomplete + '\nRequester: Meridian Bank\nApplicant: Example applicant',
-      reply: { decision: 'valuation', evidence: incomplete },
-      attachments: [],
+      body: 'Please arrange a valuation. The address will follow.\nRequester: Meridian Bank\nApplicant: Example applicant',
     },
     {
-      ...header,
+      ...ready,
       id: 'fictional-mail-3',
-      subject: 'Staff lunch',
+      threadId: 'fictional-thread-1',
+      labels: [],
+      taggedAt: 0,
+      subject: 'Re: Lunch',
       receivedAt: new Date(start - 1500).toISOString(),
-      body: lunch,
-      reply: { decision: 'irrelevant', evidence: lunch },
-      attachments: [],
+      body: 'Untagged private reply.',
     },
     {
-      ...complete,
+      ...ready,
       id: 'fictional-mail-4',
+      threadId: 'fictional-thread-4',
       subject: 'Copy of fictional mortgage instruction',
-      receivedAt: new Date(start - 1000).toISOString(),
-      attachments: [],
+      receivedAt: new Date(start - 1800).toISOString(),
+      body: instruction + '\n' + particulars,
     },
-  ];
-}
-
-// The preview substitutes fixed agent replies only for these fictional messages.
-// Claims, evidence validation, deduplication and Jira routing run the installed app's code.
-function previewScreening(store, messages) {
-  const payloads = new Map();
-  const screening = makeMailScreening(store, {
-    payloads: {
-      getSecret: async (key) => payloads.get(key),
-      setSecret: async (key, value) => payloads.set(key, structuredClone(value)),
-      deleteSecret: async (key) => payloads.delete(key),
-    },
-  });
-  return async function screen(input) {
-    const current = await screening.screen(input);
-    if (current.status !== 'pending') return current;
-    const candidate = await screening.claim(input);
-    if (!candidate.available) return current;
-    const sample = JSON.parse(candidate.message);
-    const message = messages.find((m) => m.subject === sample.subject);
-    if (!message) throw Error('The mail preview expected a fictional message.');
-    await screening.save({
-      ...input,
-      reference: candidate.reference,
-      response: JSON.stringify({ ...message.reply, sampleId: sample.sampleId, fields: {} }),
-    });
-    return screening.screen(input);
-  };
+  ].map((message) => ({ ...message, labels: [...message.labels] }));
 }
 
 function previewJira(site) {
+  const notes = new Map();
+  function inspectTarget(project, id, key) {
+    const issue = site.issues.get(String(id));
+    if (issue?.projectId !== project || issue?.key !== key || !issue.labels.includes('appraise-ai'))
+      throw Error('The linked fictional valuation could not be confirmed.');
+    return issue;
+  }
   function inspect(project, id, marker) {
     const issue = site.issues.get(String(id));
     if (!issue || issue.projectId !== project || !issue.labels.includes(marker))
@@ -111,6 +100,25 @@ function previewJira(site) {
   }
   return {
     inspect,
+    inspectTarget,
+    async findFollowup({ projectId: project, issueId, targetKey, sourceReference }) {
+      inspectTarget(project, issueId, targetKey);
+      return notes.get(issueId + ':' + sourceReference)?.id || null;
+    },
+    async addFollowup({
+      projectId: project,
+      issueId,
+      targetKey,
+      sourceReference,
+      message,
+      assertActive,
+    }) {
+      await assertActive();
+      inspectTarget(project, issueId, targetKey);
+      const id = String(notes.size + 1);
+      notes.set(issueId + ':' + sourceReference, { id, body: message.bodyExcerpt });
+      return id;
+    },
     async findIssue(project, marker) {
       return (
         [...site.issues.values()].find(
@@ -143,8 +151,10 @@ function previewJira(site) {
       row.statusId = statusId;
       row.statusName = 'New request';
     },
-    async findAttachment({ projectId: project, issueId, marker, descriptor }) {
-      const issue = inspect(project, issueId, marker);
+    async findAttachment({ projectId: project, issueId, marker, targetKey, descriptor }) {
+      const issue = targetKey
+        ? inspectTarget(project, issueId, targetKey)
+        : inspect(project, issueId, marker);
       const name = attachmentName(marker, descriptor);
       for (const file of issue.attachments.filter((f) => f.name === name)) {
         const bytes = Buffer.from(site.files.get('attachment:' + file.id).base64, 'base64');
@@ -152,9 +162,19 @@ function previewJira(site) {
       }
       return null;
     },
-    async upload({ projectId: project, issueId, marker, descriptor, bytes, assertActive }) {
+    async upload({
+      projectId: project,
+      issueId,
+      marker,
+      targetKey,
+      descriptor,
+      bytes,
+      assertActive,
+    }) {
       await assertActive();
-      const issue = inspect(project, issueId, marker);
+      const issue = targetKey
+        ? inspectTarget(project, issueId, targetKey)
+        : inspect(project, issueId, marker);
       const file = await site.api('office').upload(issue, {
         name: attachmentName(marker, descriptor),
         mime: descriptor.mime,
@@ -175,7 +195,8 @@ export function makePreviewMailbox(site, demo, draftCase) {
     pending: false,
     needsReconnect: false,
     provider: connected ? 'google' : '',
-    folder: connected ? 'to:' + recipient : '',
+    folder: connected ? READY_LABEL : '',
+    queue: { readyId: READY_LABEL, processingId: PROCESSING_LABEL },
     mailboxAddress: connected ? 'demo@example.org' : '',
     mailboxId: connected ? 'demo@example.org' : '',
     ownerId: connected ? 'office' : '',
@@ -189,9 +210,11 @@ export function makePreviewMailbox(site, demo, draftCase) {
       ready: { google: false, microsoft: false },
       callbackUrl: '',
       previewMessage: !demo
-        ? 'Start npm run dev -- --mail-demo to screen four fictional emails locally.'
+        ? 'Start npm run dev -- --mail-demo to try the office tags with fictional conversations.'
         : connected
-          ? 'Fictional mailbox. Select Poll now four times to screen a complete request, an incomplete request, a lunch invitation and a duplicate. This preview uses simulated Rovo replies.'
+          ? 'Fictional mailbox. Select Poll now to import the tagged threads. Messages carrying processing: ' +
+            messages.filter((m) => m.labels.includes(PROCESSING_LABEL)).length +
+            '.'
           : 'Fictional mailbox disconnected. Restart npm run dev -- --mail-demo to reset it.',
     }),
     isActive: (project, generation, owner) =>
@@ -208,34 +231,64 @@ export function makePreviewMailbox(site, demo, draftCase) {
       throw Error('Use the installed Forge app to connect a real mailbox.');
     },
   };
+  const eligible = (m) => m.labels.includes(READY_LABEL) && !m.labels.includes(PROCESSING_LABEL);
   const provider = {
-    listMessages: async ({ after, before, folder }) => ({
-      ids:
-        folder === 'to:' + recipient
-          ? messages
-              .filter((m) => {
-                const date = Date.parse(m.receivedAt);
-                return date >= after && date < before;
-              })
-              .map((m) => m.id)
-          : [],
+    listReady: async ({ after, before }) => ({
+      ids: [
+        ...new Set(
+          messages
+            .filter((m) => eligible(m) && m.taggedAt >= after && m.taggedAt < before)
+            .map((m) => m.threadId),
+        ),
+      ],
       nextPageToken: '',
     }),
-    async getMessage({ id, folder }) {
-      const msg = messages.find((m) => m.id === id);
-      if (!msg || folder !== 'to:' + recipient) throw Error('Unknown fictional email.');
-      return structuredClone(msg);
+    async getReadyThread({ id, excludeMessageIds = [] }) {
+      const parts = messages.filter(
+        (m) => m.threadId === id && eligible(m) && !excludeMessageIds.includes(m.id),
+      );
+      if (!parts.length) return { id, eligible: false };
+      return {
+        id,
+        eligible: true,
+        subject: parts[0].subject,
+        from: parts[0].from,
+        receivedAt: parts[0].receivedAt,
+        messageIds: parts.map((m) => m.id),
+        messages: parts.map(({ id, subject, from, receivedAt, body }) => ({
+          id,
+          subject,
+          from,
+          receivedAt,
+          body,
+        })),
+        body: parts.map((m) => m.body).join('\n\n'),
+        attachments: parts.flatMap((m) =>
+          m.attachments.map((f) => ({ ...f, sourceMessageId: m.id })),
+        ),
+        more: false,
+      };
     },
-    async getAttachment({ messageId, id }) {
-      if (messageId !== 'fictional-mail-1' || id !== 'sample-instruction')
-        throw Error('Unknown fictional attachment.');
+    async getReadyAttachment({ messageId, id }) {
+      const message = messages.find(
+        (m) => m.threadId === messageId && eligible(m) && m.attachments.some((f) => f.id === id),
+      );
+      if (!message || id !== 'sample-instruction') throw Error('Unknown fictional attachment.');
       return sampleFile;
+    },
+    async markProcessing({ id, messageIds }) {
+      const selected = messages.filter(
+        (m) => m.threadId === id && messageIds.includes(m.id) && eligible(m),
+      );
+      for (const m of selected) {
+        m.labels.push(PROCESSING_LABEL);
+      }
+      return { marked: selected.length };
     },
   };
   return makeMailControl({
     provider,
     auth,
-    screen: previewScreening(site.store, messages),
     identity: makeRequestIdentity(site.store),
     jira: previewJira(site),
     store: site.store,

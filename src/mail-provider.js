@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
+import { makeGmailQueue } from './gmail-queue.js';
+import { makeOutlookQueue } from './outlook-queue.js';
 import { currentMailBody, currentHtmlBody } from './mail-text.js';
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
-const GRAPH = 'https://graph.microsoft.com/v1.0/me';
-const GOOGLE_READ = 'https://www.googleapis.com/auth/gmail.readonly';
+const GOOGLE_MODIFY = 'https://www.googleapis.com/auth/gmail.modify';
 const GRAPH_SCOPES =
-  'https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/User.Read offline_access';
-const PAGE_SIZE = 10;
+  'https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/User.Read offline_access';
 const MAX_FILES = 80;
 const BODY_LIMIT = 64 * 1024;
 const FILE_LIMIT = 10 * 1024 * 1024;
@@ -31,53 +31,10 @@ function checkedId(id) {
   );
   return id;
 }
-export function mailboxFolder(provider, value = '') {
-  const folder = String(value || (provider === 'google' ? 'INBOX' : 'inbox')).trim();
-  requireValue(folder.length <= 512, 'Enter a shorter mailbox folder or label ID.');
-  if (/^to:/i.test(folder)) {
-    const address = folder.slice(3).toLowerCase();
-    requireValue(
-      provider === 'google' &&
-        address.length <= 254 &&
-        !address.includes('..') &&
-        /^[a-z0-9][a-z0-9._-]*\+[a-z0-9][a-z0-9._-]*@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(
-          address,
-        ),
-      'Enter a tagged Google recipient such as firm+valuation@example.com.',
-    );
-    return 'to:' + address;
-  }
-  return provider === 'google' && folder.toLowerCase() === 'inbox' ? 'INBOX' : checkedId(folder);
-}
-export function mailRecipient(provider, folder) {
-  const source = mailboxFolder(provider, folder);
-  return source.startsWith('to:') ? source.slice(3) : '';
-}
 function query(base, params) {
   const url = new URL(base);
   for (const [key, value] of Object.entries(params))
     if (value != null && value !== '') url.searchParams.set(key, value);
-  return url.href;
-}
-function graphPage(value, collection) {
-  if (!value) return '';
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    /* The error below is safe for the admin to see. */
-  }
-  requireValue(
-    typeof value === 'string' &&
-      value.length <= 8192 &&
-      url?.origin === 'https://graph.microsoft.com' &&
-      !url.username &&
-      !url.password &&
-      !url.hash &&
-      url.pathname.startsWith('/v1.0/') &&
-      url.pathname.toLowerCase().endsWith('/' + collection),
-    'Invalid Microsoft mail page continuation.',
-  );
   return url.href;
 }
 function iso(value) {
@@ -221,7 +178,7 @@ export function makeMailProvider({ fetch: fetcher = globalThis.fetch, env = proc
         secret: env.APPRAISE_GOOGLE_CLIENT_SECRET,
         authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
         token: 'https://oauth2.googleapis.com/token',
-        scope: GOOGLE_READ,
+        scope: GOOGLE_MODIFY,
       };
     requireValue(provider === 'microsoft', 'Choose Google or Microsoft for mailbox intake.');
     const base = microsoftMailbox(env);
@@ -237,7 +194,7 @@ export function makeMailProvider({ fetch: fetcher = globalThis.fetch, env = proc
     const cfg = settings(name);
     return !!(cfg.id && cfg.secret);
   };
-  async function request(url, options, limit, asBytes = false) {
+  async function request(url, options, limit, asBytes = false, allowEmpty = false) {
     let response;
     try {
       response = await fetcher(url, { ...options, redirect: 'error' });
@@ -274,6 +231,7 @@ export function makeMailProvider({ fetch: fetcher = globalThis.fetch, env = proc
     }
     const bytes = Buffer.concat(chunks);
     if (asBytes) return bytes;
+    if (allowEmpty && !bytes.length) return null;
     try {
       return JSON.parse(bytes.toString('utf8'));
     } catch {
@@ -323,15 +281,17 @@ export function makeMailProvider({ fetch: fetcher = globalThis.fetch, env = proc
         (!raw.token_type || raw.token_type.toLowerCase() === 'bearer'),
       'The mailbox provider returned an incomplete authorization.',
     );
-    if (typeof raw.scope === 'string') {
-      const scopes = raw.scope.split(/\s+/);
-      const readable =
+    // A new connection must prove that the user actually granted the tag-writing scope.
+    // An OAuth refresh response may omit unchanged scopes after the initial grant was proven.
+    if (typeof raw.scope === 'string' || params.grant_type === 'authorization_code') {
+      const scopes = String(raw.scope || '').split(/\s+/);
+      const approved =
         provider === 'google'
-          ? scopes.includes(GOOGLE_READ)
-          : scopes.some((s) => /^(?:https:\/\/graph\.microsoft\.com\/)?Mail\.Read$/i.test(s));
-      if (!readable)
+          ? scopes.includes(GOOGLE_MODIFY)
+          : scopes.some((s) => /^(?:https:\/\/graph\.microsoft\.com\/)?Mail\.ReadWrite$/i.test(s));
+      if (!approved)
         throw Object.assign(
-          new Error('The connected account has not granted read-only mailbox access.'),
+          Error('Grant mailbox access to read Ready threads and apply the Processing tag.'),
           { code: 'invalid_grant' },
         );
     }
@@ -352,6 +312,9 @@ export function makeMailProvider({ fetch: fetcher = globalThis.fetch, env = proc
     tokens(provider, { grant_type: 'refresh_token', refresh_token: refreshToken });
   function mailGet(provider, accessToken, url, limit = SMALL_JSON, asBytes = false) {
     settings(provider);
+    const expected =
+      provider === 'google' ? 'https://gmail.googleapis.com' : 'https://graph.microsoft.com';
+    requireValue(new URL(url).origin === expected, 'Invalid mailbox provider endpoint.');
     return request(
       url,
       {
@@ -366,87 +329,46 @@ export function makeMailProvider({ fetch: fetcher = globalThis.fetch, env = proc
       asBytes,
     );
   }
-  async function mailbox({ provider, accessToken, folder }) {
-    const read = (url) => mailGet(provider, accessToken, url);
-    if (provider === 'google') {
-      const profile = await read(GMAIL + '/profile');
-      const address = String(profile.emailAddress || '')
-        .trim()
-        .toLowerCase();
-      requireValue(
-        address && address.length <= 320,
-        'Google did not identify the connected mailbox.',
-      );
-      const source = mailboxFolder(provider, folder),
-        recipient = mailRecipient(provider, source);
-      if (recipient)
-        requireValue(
-          recipient.replace(/\+[^@]+@/, '@') === address,
-          'Connect the Google account whose primary address matches this tagged recipient.',
-        );
-      else if (source !== 'INBOX') await read(GMAIL + '/labels/' + encodeURIComponent(source));
-      return { id: address, address };
-    }
-    const profile = await read(query(GRAPH, { $select: 'id,mail,userPrincipalName' }));
-    await read(
-      query(GRAPH + '/mailFolders/' + encodeURIComponent(mailboxFolder(provider, folder)), {
-        $select: 'id',
-      }),
+  function write(provider, token, target, method, body, extraHeaders = {}) {
+    const origin =
+      provider === 'google' ? 'https://gmail.googleapis.com' : 'https://graph.microsoft.com';
+    requireValue(new URL(target).origin === origin, 'Invalid provider tag endpoint.');
+    return request(
+      target,
+      {
+        method,
+        headers: {
+          ...extraHeaders,
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json',
+          ...(provider === 'microsoft'
+            ? { Prefer: 'IdType="ImmutableId", outlook.body-content-type="html"' }
+            : {}),
+        },
+        body: JSON.stringify(body),
+      },
+      SMALL_JSON,
+      false,
+      true,
     );
-    return {
-      id: checkedId(profile.id),
-      address: String(profile.mail || profile.userPrincipalName || '').slice(0, 320),
-    };
   }
-  async function listMessages({ provider, accessToken, folder, after, before, pageToken = '' }) {
-    const start = iso(after),
-      end = iso(before);
-    requireValue(start < end, 'The mailbox polling window is invalid.');
-    const folderId = mailboxFolder(provider, folder);
-    if (provider === 'google') {
-      requireValue(
-        typeof pageToken === 'string' && pageToken.length <= 4096,
-        'Invalid Gmail page continuation.',
-      );
-      // Gmail's date predicates use whole seconds. The intake worker tests the exact timestamp.
-      const from = Math.floor(Date.parse(start) / 1000) - 1,
-        to = Math.ceil(Date.parse(end) / 1000);
-      const recipient = mailRecipient(provider, folderId);
-      const url = query(GMAIL + '/messages', {
-        labelIds: recipient ? '' : folderId,
-        q: (recipient ? 'deliveredto:' + recipient + ' ' : '') + 'after:' + from + ' before:' + to,
-        maxResults: PAGE_SIZE,
-        pageToken,
-      });
-      const page = await mailGet(provider, accessToken, url);
-      requireValue(
-        (page.messages || []).length <= PAGE_SIZE &&
-          (!page.nextPageToken || page.nextPageToken.length <= 4096),
-        'Gmail returned an invalid result page.',
-      );
-      return {
-        ids: (page.messages || []).map((m) => checkedId(m.id)),
-        nextPageToken: page.nextPageToken || '',
-      };
-    }
-    const endpoint = GRAPH + '/mailFolders/' + encodeURIComponent(folderId) + '/messages';
-    const url =
-      graphPage(pageToken, 'messages') ||
-      query(endpoint, {
-        $select: 'id',
-        $top: PAGE_SIZE,
-        $filter: 'receivedDateTime ge ' + start + ' and receivedDateTime lt ' + end,
-        $orderby: 'receivedDateTime asc',
-      });
-    const page = await mailGet(provider, accessToken, url);
+  const googleQueue = makeGmailQueue({
+    get: (token, target, limit) => mailGet('google', token, target, limit),
+    write: (token, target, method, body) => write('google', token, target, method, body),
+    parseMessage: gmailMessage,
+    readAttachment: getGmailOriginal,
+  });
+  const outlookQueue = makeOutlookQueue({
+    get: (token, target, limit, asBytes) => mailGet('microsoft', token, target, limit, asBytes),
+    write: (token, target, method, body, headers) =>
+      write('microsoft', token, target, method, body, headers),
+  });
+  function queueFor(provider) {
     requireValue(
-      Array.isArray(page.value) && page.value.length <= PAGE_SIZE,
-      'Microsoft returned an invalid result page.',
+      ['google', 'microsoft'].includes(provider),
+      'Choose a supported mailbox provider.',
     );
-    return {
-      ids: page.value.map((m) => checkedId(m.id)),
-      nextPageToken: graphPage(page['@odata.nextLink'], 'messages'),
-    };
+    return provider === 'google' ? googleQueue : outlookQueue;
   }
   const gmailRaw = (token, id) =>
     mailGet(
@@ -455,177 +377,41 @@ export function makeMailProvider({ fetch: fetcher = globalThis.fetch, env = proc
       query(GMAIL + '/messages/' + encodeURIComponent(checkedId(id)), { format: 'full' }),
       JSON_LIMIT,
     );
-  async function getMessage({ provider, accessToken, id, folder }) {
-    if (provider === 'google') {
-      const target = mailRecipient(provider, folder),
-        endpoint = GMAIL + '/messages/' + encodeURIComponent(checkedId(id));
-      const matches = (raw) =>
-        !target || header(raw.payload, 'delivered-to').trim().toLowerCase() === target;
-      const excluded = { id, eligible: false };
-      let verified = !target;
-      try {
-        if (target) {
-          const meta = await mailGet(
-            provider,
-            accessToken,
-            query(endpoint, {
-              format: 'metadata',
-              metadataHeaders: 'Delivered-To',
-              fields: 'id,payload/headers',
-            }),
-          );
-          if (meta.id !== id || !matches(meta)) return excluded;
-          verified = true;
-        }
-        const raw = await gmailRaw(accessToken, id);
-        requireValue(raw.id === id, 'Gmail returned a different message.');
-        if (!matches(raw)) return excluded;
-        return target ? { ...gmailMessage(raw), eligible: true } : gmailMessage(raw);
-      } catch (error) {
-        if (target && (error.status === 404 || (!verified && [413, 422].includes(error.status))))
-          return excluded;
-        if (error.status !== 413) throw error;
-        // Keep a triage ticket even when the original MIME structure exceeds one bounded read.
-        const raw = await mailGet(
-          provider,
-          accessToken,
-          query(endpoint, {
-            format: 'metadata',
-            fields: 'id,internalDate,snippet,payload/headers',
-          }),
-        );
-        requireValue(raw.id === id, 'Gmail returned a different message.');
-        if (!matches(raw)) return excluded;
-        return {
-          ...gmailMessage(raw),
-          ...(target ? { eligible: true } : {}),
-          bodyTruncated: true,
-          attachments: [
-            attachment(
-              'excess:message',
-              'Original email and attachments',
-              '',
-              null,
-              'Review the full MIME message and its originals in Gmail.',
-            ),
-          ],
-        };
-      }
-    }
-    const endpoint = GRAPH + '/messages/' + encodeURIComponent(checkedId(id));
-    const read = (url, limit) => mailGet(provider, accessToken, url, limit);
-    let m,
-      truncated = false;
-    try {
-      m = await read(
-        query(endpoint, { $select: 'id,subject,from,receivedDateTime,uniqueBody' }),
-        JSON_LIMIT,
+  // This is private to the Ready adapter, which checks the owning message's queue labels
+  // and thread before reading any bytes and again before returning them to the worker.
+  async function getGmailOriginal({ accessToken, messageId, id }) {
+    const message = encodeURIComponent(checkedId(messageId));
+    if (id.startsWith('part:')) {
+      const raw = await gmailRaw(accessToken, messageId);
+      requireValue(raw.id === messageId, 'Gmail returned a different message.');
+      const part = gmailParts(raw.payload).find(
+        (p) => gmailFile(p) && 'part:' + (p.partId || 'root') === id,
       );
-    } catch (error) {
-      if (error.status !== 413) throw error;
-      m = await read(query(endpoint, { $select: 'id,subject,from,receivedDateTime,bodyPreview' }));
-      truncated = true;
+      if (!part || typeof part.body?.data !== 'string')
+        throw Object.assign(Error('The inline Gmail attachment is unavailable.'), { status: 404 });
+      return decoded(part.body.data, FILE_LIMIT);
     }
-    requireValue(m.id === id, 'Microsoft returned a different message.');
-    const files = [],
-      visited = new Set();
-    let url = query(endpoint + '/attachments', {
-      $select: 'id,name,contentType,size,isInline',
-      $top: MAX_FILES,
-    });
-    while (url) {
-      requireValue(
-        !visited.has(url) && visited.size < 20,
-        'Microsoft returned repeated attachment pages.',
-      );
-      visited.add(url);
-      const page = await read(url);
-      requireValue(Array.isArray(page.value), 'Microsoft returned an invalid attachment page.');
-      const overLimit = page.value.length > MAX_FILES - files.length;
-      for (const file of page.value) {
-        if (files.length >= MAX_FILES) break;
-        const type = file['@odata.type'];
-        const reason =
-          type === '#microsoft.graph.referenceAttachment'
-            ? 'This attachment is a cloud link. Obtain the original from the sender.'
-            : type &&
-                !['#microsoft.graph.fileAttachment', '#microsoft.graph.itemAttachment'].includes(
-                  type,
-                )
-              ? 'This Outlook attachment type requires office review.'
-              : '';
-        files.push(attachment(file.id, file.name, file.contentType, file.size, reason));
-      }
-      url = graphPage(page['@odata.nextLink'], 'attachments');
-      if (files.length === MAX_FILES && (url || overLimit)) {
-        files.push(overflow());
-        break;
-      }
-    }
-    const received = Number.isFinite(Date.parse(m.receivedDateTime)) ? iso(m.receivedDateTime) : '';
-    // Graph's uniqueBody is the portion specific to this message. Preserve an
-    // explicitly empty result instead of substituting the previous conversation.
-    const current = m.uniqueBody ?? m.body;
-    const body =
-      current?.contentType?.toLowerCase() === 'html'
-        ? currentHtmlBody(current.content)
-        : currentMailBody(current?.content);
-    return {
-      id,
-      subject: String(m.subject || '').slice(0, 4096),
-      from: String(m.from?.emailAddress?.address || '').slice(0, 1024),
-      received,
-      receivedAt: received,
-      body: body.slice(0, BODY_LIMIT),
-      bodyTruncated: truncated || (!current && !!m.bodyPreview) || body.length > BODY_LIMIT,
-      attachments: files,
-    };
-  }
-  async function getAttachment({ provider, accessToken, messageId, id }) {
-    const message = encodeURIComponent(checkedId(messageId)),
-      part = encodeURIComponent(checkedId(id));
-    if (provider === 'google') {
-      if (id.startsWith('part:')) {
-        const raw = await gmailRaw(accessToken, messageId);
-        requireValue(raw.id === messageId, 'Gmail returned a different message.');
-        const original = gmailParts(raw.payload).find(
-          (p) => gmailFile(p) && 'part:' + (p.partId || 'root') === id,
-        );
-        if (!original || typeof original.body?.data !== 'string')
-          throw Object.assign(new Error('The inline Gmail attachment is unavailable.'), {
-            status: 404,
-          });
-        return decoded(original.body.data, FILE_LIMIT);
-      }
-      const original = await mailGet(
-        provider,
-        accessToken,
-        GMAIL + '/messages/' + message + '/attachments/' + part,
-        JSON_LIMIT,
-      );
-      const bytes = decoded(original.data, FILE_LIMIT);
-      if (original.size != null && original.size !== bytes.length)
-        throw Object.assign(new Error('The original Gmail attachment is incomplete.'), {
-          status: 422,
-        });
-      return bytes;
-    }
-    return mailGet(
-      provider,
+    const part = encodeURIComponent(checkedId(id));
+    const original = await mailGet(
+      'google',
       accessToken,
-      GRAPH + '/messages/' + message + '/attachments/' + part + '/$value',
-      FILE_LIMIT,
-      true,
+      GMAIL + '/messages/' + message + '/attachments/' + part,
+      JSON_LIMIT,
     );
+    const bytes = decoded(original.data, FILE_LIMIT);
+    if (original.size != null && original.size !== bytes.length)
+      throw Object.assign(Error('The original Gmail attachment is incomplete.'), { status: 422 });
+    return bytes;
   }
   return {
     ready,
     authorizationUrl,
     exchange,
     refresh,
-    mailbox,
-    listMessages,
-    getMessage,
-    getAttachment,
+    mailbox: (input) => queueFor(input.provider).mailbox(input),
+    listReady: (input) => queueFor(input.provider).listReady(input),
+    getReadyThread: (input) => queueFor(input.provider).getReadyThread(input),
+    getReadyAttachment: (input) => queueFor(input.provider).getReadyAttachment(input),
+    markProcessing: (input) => queueFor(input.provider).markProcessing(input),
   };
 }

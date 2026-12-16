@@ -327,7 +327,7 @@ function App() {
                 reload={reloadCase}
                 back={ws.issueId ? null : () => run(() => nav('Summary'))}
               />
-              {detail.mail?.messageId && <MailOrigin mail={detail.mail} />}
+              {(detail.mail?.threadId || detail.mail?.messageId || Boolean(detail.mail?.followups?.length)) && <MailOrigin mail={detail.mail} />}
             </>
           ) : (
             <Intake

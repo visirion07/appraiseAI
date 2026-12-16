@@ -3,6 +3,7 @@ import api, { route } from '@forge/api';
 import { requireThat } from './model.js';
 
 const property = 'appraise.mail-receipt';
+const commentProperty = 'appraise.mail-followup';
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const numeric = (value) => /^\d+$/.test(String(value));
 const jsonPost = (value) => ({
@@ -93,11 +94,17 @@ export function makeMailJira(client = api.asApp()) {
       'Valuation email for office triage'
     ).slice(0, 240);
     const lines = [
-      'Valuation request received by email.',
+      'Office-approved valuation request received by email.',
       'From: ' + message.from,
       'Subject: ' + message.subject,
       'Received: ' + (message.receivedAt || 'Unknown'),
       'Provider message ID: ' + message.messageId,
+      ...(message.threadId
+        ? [
+            'Provider thread ID: ' + message.threadId,
+            'Approved messages: ' + message.messageIds.length,
+          ]
+        : []),
       message.bodyExcerpt || '',
     ];
     if (message.truncated) lines.push('Open the source email for the remaining text.');
@@ -142,6 +149,108 @@ export function makeMailJira(client = api.asApp()) {
     );
     return issue;
   }
+  async function inspectTarget(projectId, issueId, targetKey) {
+    requireThat(
+      numeric(projectId) && numeric(issueId) && /^[A-Z][A-Z0-9_]*-\d+$/.test(targetKey),
+      'Invalid linked valuation ticket.',
+    );
+    const issue = await (
+      await request(
+        route`/rest/api/3/issue/${issueId}?fields=project,labels,attachment`,
+        undefined,
+        'Read linked valuation ticket',
+      )
+    ).json();
+    requireThat(
+      String(issue.id) === issueId &&
+        String(issue.fields?.project?.id) === projectId &&
+        issue.key === targetKey &&
+        issue.fields.labels?.includes('appraise-ai'),
+      'The linked valuation moved or its Jira identity changed.',
+    );
+    return issue;
+  }
+  async function findFollowup({ projectId, issueId, targetKey, sourceReference }) {
+    requireThat(
+      /^mail-followup-[a-f0-9]{64}$/.test(sourceReference),
+      'Invalid follow-up reference.',
+    );
+    await inspectTarget(projectId, issueId, targetKey);
+    let startAt = 0;
+    for (;;) {
+      const page = await (
+        await request(
+          route`/rest/api/3/issue/${issueId}/comment?startAt=${startAt}&maxResults=100&orderBy=-created&expand=properties`,
+          undefined,
+          'Find the original Jira follow-up',
+        )
+      ).json();
+      requireThat(
+        Array.isArray(page.comments) && Number.isInteger(page.total) && page.startAt === startAt,
+        'Jira returned an incomplete follow-up search.',
+      );
+      const match = page.comments.find((c) =>
+        c.properties?.some(
+          (p) => p.key === commentProperty && p.value?.reference === sourceReference,
+        ),
+      );
+      if (match && numeric(match.id)) return String(match.id);
+      startAt += page.comments.length;
+      if (startAt >= page.total) return null;
+      requireThat(page.comments.length, 'Jira returned an incomplete follow-up page.');
+    }
+  }
+  async function addFollowup({
+    projectId,
+    issueId,
+    targetKey,
+    sourceReference,
+    message,
+    assertActive,
+  }) {
+    requireThat(
+      /^mail-followup-[a-f0-9]{64}$/.test(sourceReference),
+      'Invalid follow-up reference.',
+    );
+    try {
+      await inspectTarget(projectId, issueId, targetKey);
+      await assertActive();
+    } catch (error) {
+      error.beforeWrite = true;
+      throw error;
+    }
+    const rows = [
+      'Office-approved email follow-up',
+      message.subject,
+      'From: ' + message.from,
+      'Received: ' + message.receivedAt,
+      'Approved messages: ' + message.messageIds.length,
+      message.bodyExcerpt,
+      ...(message.truncated ? ['Open the approved source for the remaining text.'] : []),
+      sourceReference,
+    ];
+    const result = await (
+      await request(
+        route`/rest/api/3/issue/${issueId}/comment`,
+        jsonPost({
+          body: {
+            type: 'doc',
+            version: 1,
+            content: rows.filter(Boolean).flatMap((line) =>
+              line
+                .split(/\r?\n/)
+                .filter(Boolean)
+                .map((text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })),
+            ),
+          },
+          properties: [{ key: commentProperty, value: { reference: sourceReference } }],
+        }),
+        'Add the approved email follow-up',
+      )
+    ).json();
+    requireThat(numeric(result.id), 'Jira returned an inconclusive follow-up receipt.');
+    return String(result.id);
+  }
   async function arrangeTriage({ projectId, issueId, marker, statusId, assertActive }) {
     const issue = await inspect(projectId, issueId, marker);
     requireThat(numeric(statusId), 'Configure the Jira status for a new valuation request.');
@@ -160,8 +269,10 @@ export function makeMailJira(client = api.asApp()) {
       'Move the new ticket to office triage',
     );
   }
-  async function findAttachment({ projectId, issueId, marker, descriptor }) {
-    const issue = await inspect(projectId, issueId, marker);
+  async function findAttachment({ projectId, issueId, marker, targetKey, descriptor }) {
+    const issue = targetKey
+      ? await inspectTarget(projectId, issueId, targetKey)
+      : await inspect(projectId, issueId, marker);
     const name = attachmentName(marker, descriptor);
     const candidates = (issue.fields.attachment || []).filter(
       (file) => file.filename === name && file.size === descriptor.uploadBytes,
@@ -178,10 +289,19 @@ export function makeMailJira(client = api.asApp()) {
     }
     return null;
   }
-  async function upload({ projectId, issueId, marker, descriptor, bytes, assertActive }) {
+  async function upload({
+    projectId,
+    issueId,
+    marker,
+    targetKey,
+    descriptor,
+    bytes,
+    assertActive,
+  }) {
     let name, contentType, body;
     try {
-      await inspect(projectId, issueId, marker);
+      if (targetKey) await inspectTarget(projectId, issueId, targetKey);
+      else await inspect(projectId, issueId, marker);
       name = attachmentName(marker, descriptor);
       const form = new FormData();
       form.append('file', new Blob([bytes], { type: descriptor.mime }), name);
@@ -214,5 +334,15 @@ export function makeMailJira(client = api.asApp()) {
     );
     return String(files[0].id);
   }
-  return { findIssue, createIssue, inspect, arrangeTriage, findAttachment, upload };
+  return {
+    findIssue,
+    createIssue,
+    inspect,
+    inspectTarget,
+    arrangeTriage,
+    findAttachment,
+    upload,
+    findFollowup,
+    addFollowup,
+  };
 }

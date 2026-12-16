@@ -49,7 +49,6 @@ test(
       callbackUrl: 'https://fixture.example/mail-callback',
       progress: null,
       lastRun: null,
-      screeningFlowReady: false,
     };
     let state = structuredClone(base);
     const requests = [];
@@ -70,10 +69,6 @@ test(
       requests.push({ method, args });
       let result;
       if (method === 'mailboxStatus') result = state;
-      if (method === 'mailboxSetScreeningFlow') {
-        state.screeningFlowReady = true;
-        result = state;
-      }
       if (method === 'mailboxConnect') {
         Object.assign(state, { pending: true, ...args });
         result = {
@@ -113,45 +108,27 @@ test(
     });
     const button = (name) => page.getByRole('button', { name, exact: true });
     const gmailAccess = page.getByText(
-      /Google grants read-only access to the entire signed-in Gmail mailbox/,
+      /Google grants Gmail read and modify access across the selected mailbox/,
     );
-    async function expectGmailScope(source) {
-      await gmailAccess.waitFor();
-      const text = await gmailAccess.innerText();
-      assert.ok(text.includes('appraise.ai imports only new messages ' + source));
-      assert.ok(text.includes('dedicated valuation mailbox'));
-    }
     await page.goto(url + '/?workspace=1&as=office');
     await page.getByRole('heading', { name: 'Valuation workspace' }).waitFor();
     assert.equal(await button('Mailbox').count(), 0);
     await page.goto(url + '/?workspace=1&as=admin');
     await button('Mailbox').click();
     await page.getByText('Mailbox intake is off.', { exact: true }).waitFor();
-    await page.getByText('Rovo screening flow · Setup needed', { exact: true }).click();
-    const webhook =
-      'https://api-private.atlassian.com/automation/webhooks/jira/a/00000000-0000-4000-8000-000000000000/10000000-0000-4000-8000-000000000000';
-    await page.getByLabel('Jira Automation webhook URL').fill(webhook);
-    await page.getByLabel('Jira Automation webhook secret').fill('fictional-test-value');
-    await button('Save screening flow').click();
-    await page.getByText('Rovo screening flow · Configured', { exact: true }).waitFor();
-    assert.equal(await page.getByLabel('Jira Automation webhook secret').inputValue(), '');
-    assert.deepEqual(requests.find((r) => r.method === 'mailboxSetScreeningFlow').args, {
-      url: webhook,
-      token: 'fictional-test-value',
-    });
+    assert.equal(await page.getByLabel('Jira Automation webhook secret').count(), 0);
     assert.equal(await page.getByLabel('OAuth redirect URL').inputValue(), base.callbackUrl);
     await page.getByLabel('Mailbox provider').selectOption('google');
-    await expectGmailScope('with the selected Gmail label');
+    await gmailAccess.waitFor();
     assert.equal(await button('Connect mailbox').isDisabled(), true);
     await page.getByLabel('Mailbox provider').selectOption('microsoft');
-    await page.getByLabel('Microsoft folder ID').fill('valuation-intake');
     await page.getByLabel('Office assignee').selectOption('office');
-    assert.ok(await page.getByText(/Rovo checks the subject/).isVisible());
+    assert.ok(await page.getByText(/Every five minutes/).isVisible());
     await button('Connect mailbox').click();
     await page.getByText('Waiting for mailbox consent.', { exact: true }).waitFor();
     assert.deepEqual(requests.find((r) => r.method === 'mailboxConnect').args, {
       provider: 'microsoft',
-      folder: 'valuation-intake',
+      workflow: 'office-tagged-threads',
       ownerId: 'office',
     });
     assert.equal(await page.evaluate(() => window.testConsent), consent);
@@ -187,65 +164,79 @@ test(
     state.ready.google = true;
     await button('Refresh mailbox status').click();
     await page.getByLabel('Mailbox provider').selectOption('google');
-    await page.getByLabel('Gmail source').selectOption('recipient');
     await page.getByLabel('Office assignee').selectOption('office');
-    assert.equal(await button('Connect mailbox').isDisabled(), true);
-    await page.getByLabel('Recipient address', { exact: true }).fill('team@example.org');
-    assert.equal(await button('Connect mailbox').isDisabled(), true);
-    await page.getByLabel('Recipient address', { exact: true }).fill('team+valuations@example.org');
-    await expectGmailScope('delivered to the selected tagged recipient');
+    await gmailAccess.waitFor();
+    assert.equal(await page.getByLabel('Recipient address').count(), 0);
     await button('Connect mailbox').click();
     await page.getByText('Waiting for mailbox consent.', { exact: true }).waitFor();
     assert.deepEqual(requests.filter((r) => r.method === 'mailboxConnect').at(-1).args, {
       provider: 'google',
-      folder: 'to:team+valuations@example.org',
+      workflow: 'office-tagged-threads',
       ownerId: 'office',
     });
-    await page.getByText('team+valuations@example.org', { exact: true }).waitFor();
-    await expectGmailScope('delivered to the selected tagged recipient');
     Object.assign(state, { pending: false, connected: true });
     await button('Refresh mailbox status').click();
     await page.getByText('Mailbox intake is connected.', { exact: true }).waitFor();
-    await expectGmailScope('delivered to the selected tagged recipient');
-    Object.assign(state, { pending: true, connected: false, folder: 'Label_42' });
-    await button('Refresh mailbox status').click();
-    await page.getByText('Label_42', { exact: true }).waitFor();
-    await expectGmailScope('with the selected Gmail label');
-    Object.assign(state, { pending: false, connected: true });
-    await button('Refresh mailbox status').click();
-    await page.getByText('Mailbox intake is connected.', { exact: true }).waitFor();
-    await expectGmailScope('with the selected Gmail label');
+    await gmailAccess.waitFor();
 
+    let mail = {
+      provider: 'google',
+      folder: 'to:team+valuations@example.org',
+      messageId: 'source-message-7',
+      subject: 'Mortgage valuation request',
+      from: 'desk@example.org',
+      receivedAt: '2026-12-15T08:00:00Z',
+      attachments: [
+        {
+          providerId: 'original-3',
+          originalName: 'loan-instruction.pdf',
+          jiraAttachmentId: '73',
+          status: 'imported',
+        },
+      ],
+    };
     await page.route('**/rpc/detail', async (route) => {
       const response = await route.fetch();
       const envelope = await response.json();
-      envelope.data.mail = {
-        provider: 'google',
-        folder: 'to:team+valuations@example.org',
-        messageId: 'source-message-7',
-        subject: 'Mortgage valuation request',
-        from: 'desk@example.org',
-        receivedAt: '2026-12-15T08:00:00Z',
-        attachments: [
-          {
-            providerId: 'original-3',
-            originalName: 'loan-instruction.pdf',
-            jiraAttachmentId: '73',
-            status: 'imported',
-          },
-        ],
-      };
+      envelope.data.mail = mail;
       await route.fulfill({ response, json: envelope });
     });
     await page.goto(url + '/?issue=24&as=office');
     await page.getByText('Original intake email', { exact: true }).click();
     await page.getByText('source-message-7').waitFor();
     await button('loan-instruction.pdf').waitFor();
+
+    mail = {
+      state: 'followup',
+      threadId: 'thread-6',
+      followupCount: 1,
+      followups: [
+        {
+          noteId: '900',
+          messageIds: ['reply-7'],
+          from: 'desk@example.org',
+          receivedAt: '2026-12-16T10:00:00Z',
+          subject: 'Revised site plan',
+          attachments: [
+            {
+              providerId: 'source-4',
+              originalName: 'updated-plan.pdf',
+              jiraAttachmentId: '74',
+              status: 'imported',
+            },
+          ],
+        },
+      ],
+    };
+    await page.reload();
+    await page.getByText('Email follow-ups', { exact: true }).click();
+    await page.getByText('Revised site plan', { exact: true }).waitFor();
+    await button('updated-plan.pdf').waitFor();
   },
 );
 
 test(
-  'four matched emails produce one valuation, one triage ticket, one skipped email and one duplicate',
+  'one poll processes multiple tagged conversations, combines an older thread and skips an untagged reply',
   { timeout: 90000 },
   async (t) => {
     const browser = await chromium.launch({ executablePath });
@@ -281,16 +272,16 @@ test(
     await page.goto(caseUrl);
     await click('Mailbox');
     await page.getByText(/Fictional mailbox\. Select Poll now/).waitFor();
-    await page.getByText('demo+valuations@example.org', { exact: true }).waitFor();
+    await page.getByText('demo@example.org', { exact: true }).waitFor();
     const before = (await rpc('list')).rows;
-    for (let i = 0; i < 4; i++) await click('Poll now');
+    await click('Poll now');
     const status = await rpc('mailboxStatus', {}, 'admin');
     assert.equal(status.lastRun.status, 'complete', JSON.stringify(status.lastRun));
-    assert.equal(status.progress.processed, 4);
+    assert.equal(status.progress.processed, 3);
+    assert.match(status.previewMessage, /Messages carrying processing: 4/);
     assert.deepEqual(status.progress.outcomes, {
       enrolled: 1,
       triage: 1,
-      irrelevant: 1,
       duplicate: 1,
     });
     const rows = (await rpc('list')).rows;
@@ -303,6 +294,8 @@ test(
     assert.equal(triage.assignee, 'office');
     const received = await rpc('detail', { issueId: enrolled.id });
     assert.equal(received.mail.state, 'enrolled');
+    assert.deepEqual(received.mail.messageIds, ['fictional-mail-1', 'fictional-mail-1-reply']);
+    assert.ok(!JSON.stringify(received).includes('Untagged private reply'));
     assert.equal(received.record.data.intake.source, 'Email');
     assert.equal(received.record.data.casePreparation.state, 'ready');
     assert.equal(received.record.data.officeOwner, 'office');
@@ -326,8 +319,8 @@ test(
 
     await click('Summary');
     await click(enrolled.key);
-    await page.getByText('Original intake email', { exact: true }).click();
-    await page.getByText('fictional-mail-1', { exact: true }).waitFor();
+    await page.getByText('Intake conversation', { exact: true }).click();
+    await page.getByText('fictional-thread-1', { exact: true }).waitFor();
     await button('sample-instruction.txt').waitFor();
     await page.goto(url + '/?issue=' + triage.id + '&as=office');
     await page.getByRole('heading', { name: 'Mailbox intake' }).waitFor();

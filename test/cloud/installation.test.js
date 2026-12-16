@@ -48,6 +48,8 @@ test('appraise.ai cloud installation', async (t) => {
       assert.equal(modules.get('mailbox-callback')?.properties.response?.type, 'static');
       assert.equal(modules.get('mailbox-schedule')?.properties.function, 'mailbox-poll-fn');
       assert.equal(modules.get('mailbox-schedule')?.properties.interval, 'fiveMinute');
+      assert.ok(!modules.has('mailbox-valuation-screener'));
+      assert.ok(!modules.has('claim-mail-candidate') && !modules.has('save-mail-decision'));
       assert.ok(
         modules.get('valuation-context-agent')?.properties.actions.includes('appraisal-context'),
       );
@@ -61,20 +63,8 @@ test('appraise.ai cloud installation', async (t) => {
       }
       assert.equal(modules.get('read-accepted-inspection')?.properties.actionVerb, 'GET');
       assert.deepEqual(modules.get('appraisal-automation')?.properties.actions, [
-        'save-rovo-report', 'claim-mail-candidate', 'save-mail-decision',
+        'save-rovo-report',
       ]);
-      const mailAgent = modules.get('mailbox-valuation-screener')?.properties;
-      assert.equal(mailAgent?.name, 'Mailbox Valuation Screener');
-      assert.equal(mailAgent?.actions?.length || 0, 0);
-      assert.equal(mailAgent?.skills?.length || 0, 0);
-      const claim = modules.get('claim-mail-candidate')?.properties;
-      assert.equal(claim?.function, 'claim-mail-fn');
-      assert.equal(claim?.actionVerb, 'CREATE');
-      assert.deepEqual(claim?.outputContext, { entityName: 'candidate', outputType: 'OBJECT', outputDomain: 'appraisal' });
-      assert.equal(claim?.outputs.available.type, 'boolean');
-      assert.equal(claim?.outputs.reference.type, 'string');
-      assert.equal(claim?.outputs.message.type, 'string');
-      assert.equal(modules.get('save-mail-decision')?.properties.function, 'save-mail-fn');
       assert.equal(modules.get('save-rovo-report')?.properties.function, 'report-result');
       for (const handler of [
         'index.handler',
@@ -85,8 +75,6 @@ test('appraise.ai cloud installation', async (t) => {
         'index.knowledgeAction',
         'mail-runtime.mailCallback',
         'mail-runtime.pollMailboxes',
-        'mail-screening-runtime.claimCandidate',
-        'mail-screening-runtime.saveDecision',
       ]) {
         assert.ok(
           release.functions.some((fn) => fn.handler === handler && fn.runtimeName === 'nodejs24.x'),

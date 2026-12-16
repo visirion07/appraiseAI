@@ -158,3 +158,77 @@ test('office triage uses the project-mapped status even when Jira creates new is
   await api.arrangeTriage(route);
   assert.deepEqual(transitions, [{ transition: { id: '17' } }]);
 });
+
+test('a follow-up adds a native Jira comment with a stable property and locates the original comment across pages', async () => {
+  const expected = structuredClone(issue);
+  expected.fields.labels = ['appraise-ai'];
+  const sourceReference = 'mail-followup-' + 'b'.repeat(64);
+  let posted;
+  const history = [];
+  const api = fixture((url, opts) => {
+    history.push({ url, method: opts.method || 'GET' });
+    if (!url.includes('/comment')) return response(expected);
+    if (opts.method) {
+      posted = JSON.parse(opts.body);
+      return response({ id: '106' }, 201);
+    }
+    if (url.includes('startAt=0'))
+      return response({ startAt: 0, total: 2, comments: [{ id: '105', properties: [] }] });
+    return response({
+      startAt: 1,
+      total: 2,
+      comments: [{ id: '106', properties: posted.properties }],
+    });
+  });
+  const args = {
+    projectId,
+    issueId,
+    targetKey: key,
+    sourceReference,
+    assertActive: async () => {},
+  };
+  const message = {
+    subject: 'Follow-up',
+    from: 'Demo',
+    receivedAt: '2026-12-16',
+    messageIds: ['m2'],
+    bodyExcerpt: 'New office instructions.',
+  };
+  assert.equal(await api.addFollowup({ ...args, message }), '106');
+  assert.deepEqual(posted.properties, [
+    { key: 'appraise.mail-followup', value: { reference: sourceReference } },
+  ]);
+  assert.ok(posted.body.content.some((p) => p.content[0].text === sourceReference));
+  assert.equal(await api.findFollowup(args), '106');
+  assert.deepEqual(
+    history.filter((r) => r.method !== 'GET'),
+    [{ url: '/rest/api/3/issue/30/comment', method: 'POST' }],
+  );
+  expected.fields.project.id = '99';
+  await assert.rejects(api.addFollowup({ ...args, message }), /moved/);
+  expected.fields.project.id = projectId;
+  expected.fields.labels = [];
+  await assert.rejects(api.findFollowup(args), /moved/);
+  expected.fields.labels = ['appraise-ai'];
+  await assert.rejects(api.findFollowup({ ...args, targetKey: 'VAL-999' }), /moved/);
+  await assert.rejects(api.findFollowup({ ...args, sourceReference: 'arbitrary' }), /Invalid/);
+});
+
+test('an unavailable follow-up search cannot declare a comment absent on an unexamined page', async () => {
+  const expected = structuredClone(issue);
+  expected.fields.labels = ['appraise-ai'];
+  const api = fixture((url) =>
+    url.includes('/comment')
+      ? response({ startAt: 0, total: 30, comments: [] })
+      : response(expected),
+  );
+  await assert.rejects(
+    api.findFollowup({
+      projectId,
+      issueId,
+      targetKey: key,
+      sourceReference: 'mail-followup-' + 'a'.repeat(64),
+    }),
+    /incomplete/,
+  );
+});
