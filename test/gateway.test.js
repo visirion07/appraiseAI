@@ -27,6 +27,121 @@ const row = {
     subtasks: [],
   },
 };
+test('saved people outside assignable search are resolved by exact ID in bounded Jira bulk pages', async () => {
+  const ordinary = Array.from({ length: 50 }, (_, i) => ({
+    accountId: 'ordinary-' + i,
+    displayName: 'Search result ' + i,
+    active: true,
+  }));
+  const saved = Array.from({ length: 54 }, (_, i) => 'saved:' + i);
+  saved[1] = 'saved:reserved&name';
+  const use = new Set();
+  const calls = [];
+  const api = makeAtlassian({
+    async requestJira(path) {
+      const url = new URL(path.value, 'https://fixture.example');
+      if (url.pathname === '/rest/api/3/project/20') return response({ key: 'VAL' });
+      if (url.pathname === '/rest/api/3/user/assignable/search') {
+        assert.equal(url.searchParams.get('project'), 'VAL');
+        return response([...ordinary, { accountId: 'inactive', active: false }]);
+      }
+      assert.equal(url.pathname, '/rest/api/3/user/bulk');
+      const requested = url.searchParams.getAll('accountId');
+      assert.ok(requested.length > 0 && requested.length <= 25);
+      requested.forEach((id) => use.add(id));
+      const offset = Number(url.searchParams.get('startAt'));
+      calls.push(offset);
+      const entries = requested
+        .filter((id) => id !== saved[53])
+        .map((id) => ({
+          accountId: id,
+          displayName: id === saved[0] ? 'Saved field executive' : 'Member ' + id,
+          active: id !== saved[1],
+          accountType: id === saved[52] ? 'app' : 'atlassian',
+          emailAddress: 'hidden@example.org',
+        }));
+      const values = entries.slice(offset, offset + 10);
+      return response({
+        values,
+        total: entries.length,
+        isLast: offset + values.length >= entries.length,
+      });
+    },
+  });
+  const page = await api.people('20', '');
+  assert.equal(page.length, 50);
+  assert.ok(!page.some((u) => u.id === saved[0]));
+  const resolved = await api.savedPeople([...saved, saved[0]]);
+  assert.deepEqual(use, new Set(saved));
+  assert.ok(calls.some((offset) => offset > 0));
+  assert.equal(resolved.length, 52);
+  assert.deepEqual(
+    resolved.find((u) => u.id === saved[0]),
+    { id: saved[0], name: 'Saved field executive', active: true },
+  );
+  assert.deepEqual(
+    resolved.find((u) => u.id === saved[1]),
+    { id: saved[1], name: 'Member ' + saved[1], active: false },
+  );
+  assert.deepEqual(
+    await makeAtlassian({ requestJira: async () => response({}, 403) }).savedPeople(saved),
+    [],
+  );
+});
+
+test('a roster lookup uses only saved IDs from the caller’s project and screen role', async () => {
+  const site = fixture(),
+    lookups = [];
+  function people(actor, projectId, params, browse = true) {
+    const actorApi = site.api(actor);
+    const service = makeService(
+      {
+        ...actorApi,
+        async permissions(id) {
+          return { ...(await actorApi.permissions(id)), browse };
+        },
+        async savedPeople(ids) {
+          lookups.push([...ids]);
+          return ids.map((id) => ({ id, name: id }));
+        },
+      },
+      site.store,
+    );
+    return service.people({ accountId: actor, projectId }, params);
+  }
+  assert.deepEqual(await people('admin', '20', { roster: 'team' }), []);
+  assert.deepEqual(lookups, []);
+  await site.store.write('config:20', 0, {
+    ...config,
+    offices: ['office'],
+    fieldTeam: ['executive-outside-first-page', 'field'],
+    reviewers: ['office', 'reviewer'],
+    approvers: ['legacy-approver'],
+  });
+  await site.store.write('config:21', 0, { ...config, fieldTeam: ['other-project-person'] });
+  const supplied = { ids: ['supplied-person'], projectId: '21', query: 'irrelevant' };
+  await people('admin', '20', { roster: 'team', ...supplied });
+  assert.deepEqual(
+    new Set(lookups.at(-1)),
+    new Set(['office', 'executive-outside-first-page', 'field', 'reviewer']),
+  );
+  assert.equal(lookups.at(-1).length, 4);
+  await people('admin', '20', { roster: 'offices', ...supplied });
+  assert.deepEqual(lookups.at(-1), ['office']);
+  await people('office', '20', { roster: 'fieldTeam', ...supplied });
+  assert.deepEqual(lookups.at(-1), ['executive-outside-first-page', 'field']);
+  const count = lookups.length;
+  for (const roster of ['team', 'offices']) {
+    await assert.rejects(people('office', '20', { roster }), /administrator/i);
+  }
+  for (const actor of ['field', 'reviewer', 'stranger']) {
+    await assert.rejects(people(actor, '20', { roster: 'fieldTeam' }), /office/i);
+  }
+  await assert.rejects(people('admin', '20', { roster: 'all-jira' }), /roster/i);
+  await assert.rejects(people('admin', '20', { roster: 'team' }, false), /project access/i);
+  assert.equal(lookups.length, count);
+});
+
 test('product adapter uses caller-scoped Jira reads, assignment, and an available transition ID', async () => {
   const calls = [];
   const api = makeAtlassian({

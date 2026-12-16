@@ -15,7 +15,7 @@ Open **VAL-7 → Appraisal case → Report** in the private development project 
 
 On 16 December, the field executive submitted VAL-8 after supplying **Roof access** and passing **Check data**. Rovo prepared report v1 and Jira moved to **Report review**. [Open VAL-8](https://one-atlas-fjtu.atlassian.net/browse/VAL-8)
 
-The separate-account handoff uses VAL-9. Rovo prepared the field brief, then the office assigned the native Jira ticket to a second field executive. That person can open **Appraisal case → Overview → Accept and start inspection**. After their checked submission, the officer receives the ticket in **Report review**. [Open VAL-9](https://one-atlas-fjtu.atlassian.net/browse/VAL-9)
+The separate-account handoff uses VAL-9. Rovo prepared the field brief, then the office assigned the native Jira ticket to a second field executive. Open **Appraisal case → Case document → Accept and start inspection** as that field executive. The **Open field assignment** button on Overview opens the same tab. After the executive submits the checked case document, the officer receives the ticket in **Report review**. [Open VAL-9](https://one-atlas-fjtu.atlassian.net/browse/VAL-9)
 
 ## Run on a laptop
 
@@ -128,7 +128,7 @@ For judge distribution, verify an installation on a second site, deploy the appr
 
 ## Connect a mailbox
 
-1. **Office intake** lists the people in this Jira project who receive new valuations and assign field visits. In **Configuration → Team permissions**, use **Add me** under **Office intake** to include yourself, or find a colleague and choose **Add selected**. Choose **7 Test and activate → Test and activate** to save. In **Valuation workspace → Mailbox**, pick the person who should own tickets created from this mailbox.
+1. **Office intake** lists the people in this Jira project who receive new valuations and assign field visits. As a project administrator, open **Configuration → Team permissions**. Use **Add me** under **Office intake** to include yourself, or find a colleague and choose **Add selected**. Choose **7 Test and activate → Test and activate** to save. In **Valuation workspace → Mailbox**, pick the person who should own tickets created from this mailbox.
 2. Register a web OAuth client for the provider. Enable the Gmail API for Google. For Microsoft, register a web app with delegated `Mail.Read`, `User.Read` and `offline_access`. Copy **OAuth redirect URL** from the project's Mailbox tab into the provider registration. Each installation and environment has its own callback. [Google web OAuth](https://developers.google.com/identity/protocols/oauth2/web-server) · [Microsoft authorization code flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow)
 3. Set `APPRAISE_GOOGLE_CLIENT_ID` and encrypted `APPRAISE_GOOGLE_CLIENT_SECRET`, or `APPRAISE_MICROSOFT_CLIENT_ID` and encrypted `APPRAISE_MICROSOFT_CLIENT_SECRET`, in the Forge environment and redeploy. Microsoft uses the common endpoint by default. A single-tenant registration may set `APPRAISE_MICROSOFT_TENANT` to its tenant ID. Use the provider's test users and consent configuration for a development OAuth client. [Forge environment variables](https://developer.atlassian.com/platform/forge/environments-and-versions/)
 4. Select a Gmail label ID, an exact Gmail recipient such as `firm+valuation-test@gmail.com`, or a Microsoft folder ID. Select **Connect mailbox** and complete the provider consent. For a plus-address, sign in as its parent Gmail account. Google grants read-only mailbox access and the app checks the delivered recipient before importing the message. [Gmail address variations](https://support.google.com/a/users/answer/9282734?hl=en)
@@ -136,9 +136,11 @@ For judge distribution, verify an installation on a second site, deploy the appr
 
 ### Set up Gmail for a development site
 
+Google grants `gmail.readonly` across the signed-in Gmail mailbox. **Gmail label** and **Recipient address** control which messages appraise.ai imports. A Gmail label or a `+tag` cannot limit the OAuth grant to part of an account. To keep a personal inbox private, connect a separate valuation mailbox, add its primary address as the Google test user and choose **Gmail label → INBOX** in Jira. Send test requests directly there, or verify it as a forwarding address and create a Gmail filter that forwards only valuation messages. [Google's Gmail permissions](https://developers.google.com/workspace/gmail/api/auth/scopes) · [Forward matching messages](https://support.google.com/mail/answer/10957?hl=en)
+
 1. In Google Cloud, select the project that will own the integration and enable the **Gmail API**. Under **Google Auth Platform → Branding**, choose **Get started** if prompted, enter the app name and supply a support and contact email. [Gmail API in Google Cloud](https://console.cloud.google.com/apis/library/gmail.googleapis.com)
 2. Under **Audience**, choose **External**, keep the app in **Testing**, and add the mailbox owner's primary Google address as a test user. In **Data Access → Add or remove scopes**, add `https://www.googleapis.com/auth/gmail.readonly`. [Google consent setup](https://developers.google.com/workspace/guides/configure-oauth-consent)
-3. In **Clients → Create client**, choose **Web application**. Under **Authorized redirect URIs**, paste the exact **OAuth redirect URL** shown in the Jira project's **Mailbox** screen. Create the client and keep the client ID and secret available locally. [Gmail web authorization](https://developers.google.com/workspace/gmail/api/auth/web-server)
+3. In **Clients → Create client**, choose **Web application**. Give the client a recognizable name, such as **appraise.ai – VAL development**. Under **Authorized redirect URIs**, paste the exact **OAuth redirect URL** from **Mailbox** in Jira. A Jira project administrator can open that screen. Create the client and keep the client ID and secret available locally. [Gmail web authorization](https://developers.google.com/workspace/gmail/api/auth/web-server)
 4. In the Forge app directory, run the commands below. The first two prompt for the values privately. The development deployment applies them. [Forge environment variables](https://developer.atlassian.com/platform/forge/cli-reference/variables-set/)
 
 ```sh
@@ -147,7 +149,7 @@ forge variables set -e development --encrypt APPRAISE_GOOGLE_CLIENT_SECRET
 forge deploy -e development
 ```
 
-5. In **Mailbox**, refresh the status, choose **Google Gmail** and select the **Office assignee**. For a tagged test address, choose **Gmail source → Recipient address**, enter the full tagged address, and select **Connect mailbox**. Grant read-only access as the parent Google account. The app checks the delivered recipient before retrieving a matching email body. Send a new fictional request to the tag after consent, choose **Poll now**, then open **Summary** to see the office-owned ticket.
+5. In **Mailbox**, refresh the status, choose **Google Gmail** and select the **Office assignee**. For a tagged test address, choose **Gmail source → Recipient address**, enter the full tagged address, and select **Connect mailbox**. Grant read-only access as the parent Google account. The app checks the delivered recipient before retrieving a matching email body. Return to Jira and choose **Refresh mailbox status**. Send a new fictional request to the tag after consent, choose **Poll now**, then open **Summary** to see the office-owned ticket.
 
 Google's **External / Testing** client grants seven days of access for this scope. To continue a development test after expiry, disconnect and reconnect the mailbox. [Google test-user access](https://support.google.com/cloud/answer/15549945?hl=en)
 

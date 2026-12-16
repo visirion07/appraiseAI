@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useState } from 'react';
 import { call, openPath } from 'appraise-host';
-import { Button, Input, Link, Notice } from './shared.jsx';
+import { Button, Input, Link, Notice, personLabel, personLabels } from './shared.jsx';
 
 const providers = { google: 'Google Gmail', microsoft: 'Microsoft 365' };
 const defaultFolder = { google: 'INBOX', microsoft: 'inbox' };
@@ -17,6 +17,17 @@ function sourceLabel(provider, folder) {
   if (provider === 'google' && folder?.startsWith('to:'))
     return ['Recipient address', folder.slice(3)];
   return [provider === 'google' ? 'Gmail label' : 'Mail folder', folder];
+}
+function GmailAccess({ byRecipient }) {
+  return (
+    <p>
+      Google grants read-only access to the entire signed-in Gmail mailbox. appraise.ai imports only
+      new messages{' '}
+      {byRecipient ? 'delivered to the selected tagged recipient' : 'with the selected Gmail label'}
+      . Your firm can connect a dedicated valuation mailbox to keep other mail outside this
+      permission.
+    </p>
+  );
 }
 function consentLink(name, address) {
   const url = new URL(address);
@@ -150,7 +161,7 @@ export function Mailbox({ ws, run, configure }) {
   const callbackId = useId();
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [names, setNames] = useState({});
+  const [names, setNames] = useState(null);
   const [provider, setProvider] = useState('');
   const [googleSource, setGoogleSource] = useState('label');
   const [folder, setFolder] = useState('');
@@ -164,11 +175,11 @@ export function Mailbox({ ws, run, configure }) {
       try {
         const [data, users] = await Promise.all([
           call('mailboxStatus'),
-          call('people', { query: '' }).catch(() => []),
+          call('people', { roster: 'offices' }).catch(() => []),
         ]);
         if (live) {
           setStatus(data);
-          setNames(Object.fromEntries(users.map((u) => [u.id, u.name])));
+          setNames(personLabels(users));
         }
       } finally {
         if (live) setLoading(false);
@@ -177,7 +188,7 @@ export function Mailbox({ ws, run, configure }) {
     return () => {
       live = false;
     };
-  }, [ws.projectId, run]);
+  }, [ws.projectId, ws.configRevision, ws.actor, run]);
 
   function acceptStatus(data) {
     setStatus(data);
@@ -229,6 +240,15 @@ export function Mailbox({ ws, run, configure }) {
                   ? 'Mailbox authorization needs renewal.'
                   : 'Mailbox intake is off.'}
           </p>
+          {!ws.config.offices.length && (
+            <Notice>
+              Choose who will receive new email tickets. In Configuration → Team permissions, add
+              that person to Office intake and select Test and activate.
+              <Button kind="link" onClick={configure}>
+                Open configuration
+              </Button>
+            </Notice>
+          )}
           {connectedOrPending ? (
             <>
               <dl>
@@ -243,7 +263,7 @@ export function Mailbox({ ws, run, configure }) {
                 <dt>{activeSourceLabel}</dt>
                 <dd>{activeSource}</dd>
                 <dt>Office assignee</dt>
-                <dd>{names[status.ownerId] || status.ownerId}</dd>
+                <dd>{personLabel(names, status.ownerId)}</dd>
                 {status.connectedAt && (
                   <>
                     <dt>Connected</dt>
@@ -251,14 +271,9 @@ export function Mailbox({ ws, run, configure }) {
                   </>
                 )}
               </dl>
-              {status.connected &&
-                status.provider === 'google' &&
-                status.folder?.startsWith('to:') && (
-                  <p>
-                    Only new messages delivered to this recipient create tickets. Google grants
-                    read-only access to the parent mailbox.
-                  </p>
-                )}
+              {status.provider === 'google' && (
+                <GmailAccess byRecipient={status.folder?.startsWith('to:')} />
+              )}
               {status.pending && (
                 <Notice>
                   Finish consent with your provider, then refresh the mailbox status in Jira.
@@ -309,7 +324,10 @@ export function Mailbox({ ws, run, configure }) {
                   value={ownerId}
                   options={[
                     { value: '', label: 'Select an office user' },
-                    ...ws.config.offices.map((id) => ({ value: id, label: names[id] || id })),
+                    ...ws.config.offices.map((id) => ({
+                      value: id,
+                      label: personLabel(names, id),
+                    })),
                   ]}
                   onChange={setOwner}
                 />
@@ -349,26 +367,19 @@ export function Mailbox({ ws, run, configure }) {
                   )
                 )}
               </div>
-              {receiveByAddress ? (
-                <p>
-                  Only new messages delivered to this recipient become Jira valuation tickets for
-                  the selected office assignee. Google grants read-only access to the parent
-                  mailbox.
-                </p>
+              {provider === 'google' ? (
+                <>
+                  <GmailAccess byRecipient={receiveByAddress} />
+                  <p>
+                    Each imported message creates a Jira ticket assigned to the selected office
+                    user. Requests with missing details go to office triage.
+                  </p>
+                </>
               ) : (
                 <p>
-                  Each new message in the selected {provider === 'google' ? 'label' : 'folder'}{' '}
-                  becomes a Jira valuation ticket assigned to the office user. Requests with missing
-                  details go to office triage.
+                  Each new message in the selected folder becomes a Jira valuation ticket assigned
+                  to the office user. Requests with missing details go to office triage.
                 </p>
-              )}
-              {!ws.config.offices.length && (
-                <Notice>
-                  Add an Office intake user in Configuration → Team permissions.
-                  <Button kind="link" onClick={configure}>
-                    Open configuration
-                  </Button>
-                </Notice>
               )}
               {provider && !status.ready?.[provider] && (
                 <Notice>

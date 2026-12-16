@@ -2,6 +2,22 @@ import React from 'react';
 import { openPath, thumbnail } from 'appraise-host';
 import { skillKnowledge } from '../src/knowledge.js';
 
+const missingName = (id) => 'Name unavailable (' + id + ')';
+
+export function personLabel(names, id) {
+  if (!names) return 'Looking up Jira name…';
+  return Object.hasOwn(names, id) ? names[id] : missingName(id);
+}
+
+export function personLabels(people) {
+  return Object.fromEntries(
+    people.map(({ id, name, active }) => [
+      id,
+      (name || missingName(id)) + (active === false ? ' (inactive)' : ''),
+    ]),
+  );
+}
+
 export function Button({ children, kind = '', ...props }) {
   return (
     <button type="button" className={kind} {...props}>

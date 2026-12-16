@@ -269,10 +269,16 @@ export function makeService(api, store, now = () => new Date()) {
     requireThat(ws.roles.admin, 'Project administrator permission is required.');
     return api.types(ctx.projectId);
   }
-  async function people(ctx, p) {
+  async function people(ctx, p = {}) {
     const ws = await workspace(ctx);
     requireThat(ws.roles.admin || ws.roles.office, 'Office access is required.');
-    return api.people(ctx.projectId, clean(p.query, 80));
+    if (p.roster === undefined) return api.people(ctx.projectId, clean(p.query, 80));
+    requireThat(['team', 'offices', 'fieldTeam'].includes(p.roster), 'Choose a saved roster.');
+    if (p.roster !== 'fieldTeam')
+      requireThat(ws.roles.admin, 'Project administrator permission is required.');
+    const roles = p.roster === 'team' ? ['offices', 'fieldTeam', 'reviewers'] : [p.roster];
+    const ids = [...new Set(roles.flatMap((role) => ws.config?.[role] || []))];
+    return ids.length ? api.savedPeople(ids) : [];
   }
   async function list(ctx, p) {
     const ws = await workspace(ctx);

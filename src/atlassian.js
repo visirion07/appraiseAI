@@ -90,6 +90,42 @@ export function makeAtlassian(client = api.asUser()) {
       .filter((u) => u.active !== false && u.accountType !== 'app')
       .map((u) => ({ id: u.accountId, name: u.displayName }));
   }
+  async function savedPeople(accountIds) {
+    const ids = [...new Set(accountIds)],
+      resolved = new Map();
+    const batchSize = 25;
+    for (let i = 0; i < ids.length; i += batchSize) {
+      const batch = ids.slice(i, i + batchSize);
+      const params = new URLSearchParams({ maxResults: String(batch.length) });
+      for (const id of batch) params.append('accountId', id);
+      let startAt = 0;
+      while (startAt < batch.length) {
+        params.set('startAt', String(startAt));
+        let page;
+        try {
+          page = await jira(route`/rest/api/3/user/bulk?${params}`, 'Read saved team member names');
+        } catch (error) {
+          // A missing name must not prevent the office from opening its saved roster.
+          if ([401, 403, 429].includes(error.status)) return [...resolved.values()];
+          break;
+        }
+        const rows = page?.values || [];
+        for (const user of rows) {
+          if (batch.includes(user.accountId) && user.accountType !== 'app') {
+            resolved.set(user.accountId, {
+              id: user.accountId,
+              name: user.displayName?.trim() || '',
+              active: user.active !== false,
+            });
+          }
+        }
+        startAt += rows.length;
+        if (!rows.length || page.isLast || (page.isLast !== false && !(startAt < page.total)))
+          break;
+      }
+    }
+    return [...resolved.values()];
+  }
   async function search(projectId, cursor) {
     requireThat(/^\d+$/.test(projectId), 'Invalid Jira project.');
     const body = {
@@ -280,6 +316,7 @@ export function makeAtlassian(client = api.asUser()) {
     permissions,
     types,
     people,
+    savedPeople,
     search,
     page,
     reportImage,

@@ -32,6 +32,99 @@ async function preview(t, seed = false) {
 }
 
 test(
+  'team setup, field assignment and the mailbox use saved Jira names beyond the first 50 search results',
+  { timeout: 90000 },
+  async (t) => {
+    const { page, url, go } = await preview(t, 'mail');
+    const params = new Set();
+    const admin = { headers: { 'X-Preview-Actor': 'admin' } };
+    const ws = (await (await page.request.post(url + '/rpc/workspace', admin)).json()).data;
+    const saved = await page.request.post(url + '/rpc/configure', {
+      ...admin,
+      data: {
+        revision: ws.configRevision,
+        config: { ...ws.config, reviewers: [...ws.config.reviewers, 'signer', 'missing-reviewer'] },
+      },
+    });
+    assert.equal(saved.ok(), true);
+    // A populated Jira site's first search page need not include anyone on this firm's saved roster.
+    await page.route('**/rpc/people', async (route) => {
+      const args = route.request().postDataJSON();
+      if (!args.roster && !args.query) {
+        return route.fulfill({
+          json: {
+            ok: true,
+            data: Array.from({ length: 50 }, (_, i) => ({
+              id: 'other-' + i,
+              name: 'Unrelated person ' + i,
+            })),
+          },
+        });
+      }
+      if (args.roster) params.add(args.roster);
+      if (args.roster === 'team') {
+        const response = await route.fetch();
+        const result = await response.json();
+        result.data.find((u) => u.id === 'signer').active = false;
+        return route.fulfill({ response, json: result });
+      }
+      return route.continue();
+    });
+    await page.goto(url + '/?workspace=1&as=admin');
+    await go('Configuration');
+    await page.getByRole('button', { name: /6.*Team permissions/i }).click();
+    await page
+      .getByRole('button', {
+        name: 'Remove Riya · Office reviewer from Office intake',
+        exact: true,
+      })
+      .waitFor();
+    await page
+      .getByRole('button', { name: 'Set coverage for Priya · Field executive', exact: true })
+      .waitFor();
+    await page
+      .getByRole('button', { name: 'Remove Arun · Approver (inactive) from Reviewing officers' })
+      .waitFor();
+    await page
+      .getByRole('button', {
+        name: 'Remove Name unavailable (missing-reviewer) from Reviewing officers',
+      })
+      .waitFor();
+    await page.getByText(/These people can receive new valuations/).waitFor();
+    await page.getByLabel('Find a Jira user').fill('Vikram');
+    await go('Find users');
+    assert.equal(
+      await page.getByLabel('Person to add').locator('option:checked').innerText(),
+      'Vikram · Firm admin',
+    );
+    await go('Mailbox');
+    await page.locator('dd').filter({ hasText: 'Riya · Office reviewer' }).waitFor();
+    await page.goto(url + '/?workspace=1&as=office');
+    await go('Create valuation');
+    await go('Use fictional request');
+    await go('Create Jira work item');
+    const selector = page.getByLabel('Assign field executive');
+    await selector
+      .getByRole('option', { name: 'Priya · Field executive', exact: true })
+      .waitFor({ state: 'attached' });
+    assert.deepEqual(await selector.locator('option').allTextContents(), [
+      'Priya · Field executive',
+    ]);
+    assert.deepEqual(params, new Set(['team', 'offices', 'fieldTeam']));
+    await page.goto(url + '/?workspace=1&as=admin');
+    await go('Configuration');
+    await page.getByRole('button', { name: /6.*Team permissions/i }).click();
+    await go('Remove Riya · Office reviewer from Office intake');
+    await page.getByRole('button', { name: /7.*Test and activate/i }).click();
+    await go('Test and activate');
+    await go('Mailbox');
+    await page.getByText(/Choose who will receive new email tickets.*Test and activate/).waitFor();
+    await go('Open configuration');
+    await page.getByRole('heading', { name: 'Set up appraise.ai' }).waitFor();
+  },
+);
+
+test(
   'an admin sets the shift and territory, the office accepts a suggestion and overrides it after a decline',
   { timeout: 90000 },
   async (t) => {

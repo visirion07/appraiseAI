@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { call, exampleSetup, openPath } from 'appraise-host';
 import { PROPERTY_TYPES, STAGES, CURRENT_STAGES, UNITS } from '../src/model.js';
-import { Input, Button, Head, Steps, Notice } from './shared.jsx';
+import { Input, Button, Head, Steps, Notice, personLabel, personLabels } from './shared.jsx';
 import { FormatSettings } from './format-settings.jsx';
 import { DispatchSettings } from './dispatch-settings.jsx';
 const steps = [
@@ -36,7 +36,7 @@ export function Setup({ ws, run, finish }) {
     [types, setTypes] = useState([]),
     [query, setQuery] = useState(''),
     [users, setUsers] = useState([]),
-    [knownNames, setKnownNames] = useState({}),
+    [knownNames, setKnownNames] = useState(null),
     [choice, setChoice] = useState('');
   const [draft, setDraft] = useState(
     () =>
@@ -79,17 +79,20 @@ export function Setup({ ws, run, finish }) {
     };
   }, []);
   const selected = types.find((t) => t.id === draft.workType);
-  const rememberNames = (rows) => setKnownNames((previous) => ({
-    ...previous, ...Object.fromEntries(rows.map((u) => [u.id, u.name])),
-  }));
+  const rememberNames = (rows) =>
+    setKnownNames((previous) => ({ ...previous, ...personLabels(rows) }));
   useEffect(() => {
     if (step !== 5) return;
     let active = true;
-    call('people', { query: '' }).then((rows) => {
-      if (active) rememberNames(rows);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [step]);
+    call('people', { roster: 'team' })
+      .catch(() => [])
+      .then((rows) => {
+        if (active) rememberNames(rows);
+      });
+    return () => {
+      active = false;
+    };
+  }, [step, ws.projectId, ws.configRevision, ws.actor]);
   const lookup = () =>
     run(async () => {
       const result = await call('people', { query });
@@ -246,12 +249,18 @@ export function Setup({ ws, run, finish }) {
               {Object.entries(roles).map(([key, label]) => (
                 <div className="rolebox" key={key}>
                   <h3>{label}</h3>
+                  {key === 'offices' && (
+                    <p>
+                      These people can receive new valuations and assign inspections to field
+                      executives.
+                    </p>
+                  )}
                   {draft[key].map((id) => (
                     <div key={id} className="between">
-                      <span>{knownNames[id] || id}</span>
+                      <span>{personLabel(knownNames, id)}</span>
                       <Button
                         kind="link"
-                        aria-label={'Remove ' + id + ' from ' + label}
+                        aria-label={'Remove ' + personLabel(knownNames, id) + ' from ' + label}
                         onClick={() => toggle(key, id)}
                       >
                         Remove

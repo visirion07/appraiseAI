@@ -97,6 +97,9 @@ export function fixture() {
       async people(_project, q) {
         return team.filter((u) => u.name.toLowerCase().includes(q.toLowerCase()));
       },
+      async savedPeople(ids) {
+        return team.filter((u) => ids.includes(u.id));
+      },
       async issue(id) {
         return structuredClone(issue(id));
       },

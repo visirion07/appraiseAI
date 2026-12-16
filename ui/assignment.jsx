@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { call } from 'appraise-host';
-import { Button, Input, Notice } from './shared.jsx';
+import { Button, Input, Notice, personLabel, personLabels } from './shared.jsx';
 import { TerritoryInput } from './dispatch-settings.jsx';
 
 export function Assignment({ ws, detail, run, change }) {
@@ -10,7 +10,7 @@ export function Assignment({ ws, detail, run, change }) {
   const [manualId, setManualId] = useState(null);
   const [notes, setNotes] = useState(c.intake.notes);
   const [load, setLoad] = useState(null);
-  const [names, setNames] = useState({});
+  const [names, setNames] = useState(null);
   const [attempt, refreshAdvice] = useState(0);
   const [response, setResponse] = useState(null);
   const revision = detail.record.revision;
@@ -21,15 +21,15 @@ export function Assignment({ ws, detail, run, change }) {
     manualId ?? (configured ? advice?.recommendedId || '' : ws.config.fieldTeam[0] || '');
   useEffect(() => {
     let active = true;
-    call('people', { query: '' })
+    call('people', { roster: 'fieldTeam' })
+      .catch(() => [])
       .then((users) => {
-        if (active) setNames(Object.fromEntries(users.map((u) => [u.id, u.name])));
-      })
-      .catch(() => {});
+        if (active) setNames(personLabels(users));
+      });
     return () => {
       active = false;
     };
-  }, []);
+  }, [ws.projectId, ws.configRevision, ws.actor]);
   useEffect(() => {
     if (!configured || !territory.trim()) return;
     let active = true;
@@ -92,15 +92,13 @@ export function Assignment({ ws, detail, run, change }) {
             <p>Checking territory, current shift and Teamwork Graph workload…</p>
           ) : (
             <>
-              {advice.recommendedId && (
-                <strong>{names[advice.recommendedId] || advice.recommendedId}</strong>
-              )}
+              {advice.recommendedId && <strong>{personLabel(names, advice.recommendedId)}</strong>}
               <p>{advice.reason}</p>
               {advice.candidates.length > 0 && (
                 <ul>
                   {advice.candidates.map((p) => (
                     <li key={p.accountId}>
-                      {names[p.accountId] || p.accountId} · {p.shift} ({advice.timeZone}) ·{' '}
+                      {personLabel(names, p.accountId)} · {p.shift} ({advice.timeZone}) ·{' '}
                       {p.workload
                         ? p.workload.count +
                           (p.workload.more ? '+' : '') +
@@ -130,7 +128,7 @@ export function Assignment({ ws, detail, run, change }) {
           value={accountId}
           options={[
             ...(configured ? [{ value: '', label: 'Select a field executive' }] : []),
-            ...ws.config.fieldTeam.map((id) => ({ value: id, label: names[id] || id })),
+            ...ws.config.fieldTeam.map((id) => ({ value: id, label: personLabel(names, id) })),
           ]}
           onChange={setManualId}
         />

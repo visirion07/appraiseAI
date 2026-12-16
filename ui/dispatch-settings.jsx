@@ -1,5 +1,5 @@
 import React from 'react';
-import { Button, Input } from './shared.jsx';
+import { Button, Input, personLabel } from './shared.jsx';
 import { dispatchTerritories } from '../src/model.js';
 
 const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -43,7 +43,7 @@ export function DispatchSettings({ value, fieldTeam, names, onChange }) {
         onChange={(timeZone) => onChange({ ...roster, timeZone })}
       />
       {fieldTeam.map((accountId) => {
-        const name = names[accountId] || accountId;
+        const name = personLabel(names, accountId);
         const p = roster.profiles.find((profile) => profile.accountId === accountId);
         if (!p)
           return (

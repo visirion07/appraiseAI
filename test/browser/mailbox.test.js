@@ -107,6 +107,15 @@ test(
       await route.fulfill({ json: { ok: true, data: result } });
     });
     const button = (name) => page.getByRole('button', { name, exact: true });
+    const gmailAccess = page.getByText(
+      /Google grants read-only access to the entire signed-in Gmail mailbox/,
+    );
+    async function expectGmailScope(source) {
+      await gmailAccess.waitFor();
+      const text = await gmailAccess.innerText();
+      assert.ok(text.includes('appraise.ai imports only new messages ' + source));
+      assert.ok(text.includes('dedicated valuation mailbox'));
+    }
     await page.goto(url + '/?workspace=1&as=office');
     await page.getByRole('heading', { name: 'Valuation workspace' }).waitFor();
     assert.equal(await button('Mailbox').count(), 0);
@@ -115,6 +124,7 @@ test(
     await page.getByText('Mailbox intake is off.', { exact: true }).waitFor();
     assert.equal(await page.getByLabel('OAuth redirect URL').inputValue(), base.callbackUrl);
     await page.getByLabel('Mailbox provider').selectOption('google');
+    await expectGmailScope('with the selected Gmail label');
     assert.equal(await button('Connect mailbox').isDisabled(), true);
     await page.getByLabel('Mailbox provider').selectOption('microsoft');
     await page.getByLabel('Microsoft folder ID').fill('valuation-intake');
@@ -166,7 +176,7 @@ test(
     await page.getByLabel('Recipient address', { exact: true }).fill('team@example.org');
     assert.equal(await button('Connect mailbox').isDisabled(), true);
     await page.getByLabel('Recipient address', { exact: true }).fill('team+valuations@example.org');
-    await page.getByText(/read-only access to the parent mailbox/).waitFor();
+    await expectGmailScope('delivered to the selected tagged recipient');
     await button('Connect mailbox').click();
     await page.getByText('Waiting for mailbox consent.', { exact: true }).waitFor();
     assert.deepEqual(requests.filter((r) => r.method === 'mailboxConnect').at(-1).args, {
@@ -175,6 +185,19 @@ test(
       ownerId: 'office',
     });
     await page.getByText('team+valuations@example.org', { exact: true }).waitFor();
+    await expectGmailScope('delivered to the selected tagged recipient');
+    Object.assign(state, { pending: false, connected: true });
+    await button('Refresh mailbox status').click();
+    await page.getByText('Mailbox intake is connected.', { exact: true }).waitFor();
+    await expectGmailScope('delivered to the selected tagged recipient');
+    Object.assign(state, { pending: true, connected: false, folder: 'Label_42' });
+    await button('Refresh mailbox status').click();
+    await page.getByText('Label_42', { exact: true }).waitFor();
+    await expectGmailScope('with the selected Gmail label');
+    Object.assign(state, { pending: false, connected: true });
+    await button('Refresh mailbox status').click();
+    await page.getByText('Mailbox intake is connected.', { exact: true }).waitFor();
+    await expectGmailScope('with the selected Gmail label');
 
     await page.route('**/rpc/detail', async (route) => {
       const response = await route.fetch();
