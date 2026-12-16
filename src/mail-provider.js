@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { currentMailBody, currentHtmlBody } from './mail-text.js';
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const GRAPH = 'https://graph.microsoft.com/v1.0/me';
@@ -119,7 +120,11 @@ function gmailParts(payload) {
     const part = queue.pop();
     entries.push(part);
     withinLimit(entries.length <= 2000, 'This message has too many MIME parts to read.');
-    if (Array.isArray(part.parts)) {
+    if (
+      !gmailFile(part) &&
+      /^multipart\//i.test(part.mimeType || '') &&
+      Array.isArray(part.parts)
+    ) {
       withinLimit(part.parts.length <= 2000, 'This message has too many MIME parts to read.');
       for (let n = part.parts.length - 1; n >= 0; n--) queue.push(part.parts[n]);
     }
@@ -128,28 +133,13 @@ function gmailParts(payload) {
 }
 const header = (part, name) =>
   part?.headers?.find((h) => h.name?.toLowerCase() === name)?.value || '';
-function gmailFile(part) {
-  return !!(part.filename || /(^|;)\s*attachment\b/i.test(header(part, 'content-disposition')));
+function attachedMessage(part) {
+  return /^(?:message\/|multipart\/digest\b)/i.test(part.mimeType || '');
 }
-function textOfHtml(value) {
-  const source = String(value || '');
-  let offset = 0,
-    hidden = '',
-    text = '';
-  // Mail is untrusted. Consume each tag once, including malformed or unclosed markup.
-  for (const match of source.matchAll(/<[^<>]*>/g)) {
-    if (!hidden) text += source.slice(offset, match.index);
-    const name = /^<\s*(\/?[a-z]+)/i.exec(match[0])?.[1].toLowerCase();
-    if (name === '/' + hidden) hidden = '';
-    else if (!hidden && (name === 'script' || name === 'style')) hidden = name;
-    else if (!hidden && /^(?:br|\/p|\/div|\/tr|\/li)$/.test(name)) text += '\n';
-    offset = match.index + match[0].length;
-    if (text.length > BODY_LIMIT * 6) break;
-  }
-  if (!hidden && text.length <= BODY_LIMIT * 6) text += source.slice(offset);
-  return text.replace(
-    /&(amp|lt|gt|nbsp|quot|#39);/gi,
-    (_, e) => ({ amp: '&', lt: '<', gt: '>', nbsp: ' ', quot: '"', '#39': "'" })[e.toLowerCase()],
+function gmailFile(part) {
+  return (
+    attachedMessage(part) ||
+    !!(part.filename || /(^|;)\s*attachment\b/i.test(header(part, 'content-disposition')))
   );
 }
 function decoded(value, limit) {
@@ -178,11 +168,13 @@ function gmailMessage(raw) {
         continue;
       }
       const inline = 'part:' + (part.partId || 'root');
-      const available = part.body?.attachmentId || typeof part.body?.data === 'string';
+      const available =
+        part.body?.attachmentId ||
+        (attachedMessage(part) ? !!part.body?.data : typeof part.body?.data === 'string');
       files.push(
         attachment(
           part.body?.attachmentId || inline,
-          part.filename,
+          part.filename || (attachedMessage(part) ? 'attached-message.eml' : ''),
           part.mimeType,
           part.body?.size,
           available ? '' : 'The original is unavailable in this email.',
@@ -196,11 +188,9 @@ function gmailMessage(raw) {
       (part.mimeType === 'text/plain' ? plain : html).push(value);
     }
   }
-  const body = plain.length
-    ? plain.join('\n')
-    : html.length
-      ? textOfHtml(html.join('\n'))
-      : String(raw.snippet || '');
+  // Plain-text alternatives can flatten a quoted HTML thread. An available HTML
+  // alternative, even an empty one, retains the author's reply boundaries.
+  const body = html.length ? currentHtmlBody(html.join('\n')) : currentMailBody(plain.join('\n'));
   const milliseconds = /^\d{1,16}$/.test(String(raw.internalDate)) ? Number(raw.internalDate) : NaN;
   const received = Number.isFinite(new Date(milliseconds).getTime()) ? iso(milliseconds) : '';
   return {
@@ -368,7 +358,7 @@ export function makeMailProvider({ fetch: fetcher = globalThis.fetch, env = proc
         headers: {
           Authorization: 'Bearer ' + accessToken,
           ...(provider === 'microsoft'
-            ? { Prefer: 'IdType="ImmutableId", outlook.body-content-type="text"' }
+            ? { Prefer: 'IdType="ImmutableId", outlook.body-content-type="html"' }
             : {}),
         },
       },
@@ -528,7 +518,7 @@ export function makeMailProvider({ fetch: fetcher = globalThis.fetch, env = proc
       truncated = false;
     try {
       m = await read(
-        query(endpoint, { $select: 'id,subject,from,receivedDateTime,body' }),
+        query(endpoint, { $select: 'id,subject,from,receivedDateTime,uniqueBody' }),
         JSON_LIMIT,
       );
     } catch (error) {
@@ -573,10 +563,13 @@ export function makeMailProvider({ fetch: fetcher = globalThis.fetch, env = proc
       }
     }
     const received = Number.isFinite(Date.parse(m.receivedDateTime)) ? iso(m.receivedDateTime) : '';
+    // Graph's uniqueBody is the portion specific to this message. Preserve an
+    // explicitly empty result instead of substituting the previous conversation.
+    const current = m.uniqueBody ?? m.body;
     const body =
-      m.body?.contentType?.toLowerCase() === 'html'
-        ? textOfHtml(m.body.content)
-        : String(m.body?.content || m.bodyPreview || '');
+      current?.contentType?.toLowerCase() === 'html'
+        ? currentHtmlBody(current.content)
+        : currentMailBody(current?.content);
     return {
       id,
       subject: String(m.subject || '').slice(0, 4096),
@@ -584,7 +577,7 @@ export function makeMailProvider({ fetch: fetcher = globalThis.fetch, env = proc
       received,
       receivedAt: received,
       body: body.slice(0, BODY_LIMIT),
-      bodyTruncated: truncated || body.length > BODY_LIMIT,
+      bodyTruncated: truncated || (!current && !!m.bodyPreview) || body.length > BODY_LIMIT,
       attachments: files,
     };
   }

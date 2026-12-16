@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import { makeMailAuth } from '../src/mail-auth.js';
 import { makeMailControl } from '../src/mail-control.js';
 import { makeMailDirectory } from '../src/mail-runtime.js';
@@ -7,7 +8,7 @@ import { makeMailDirectory } from '../src/mail-runtime.js';
 const admin = { projectId: '11', accountId: 'admin' };
 const recipient = 'demo+test@example.com';
 const params = { provider: 'google', folder: 'to:' + recipient, ownerId: 'office' };
-function fixture() {
+function fixture(extra = {}) {
   const rows = new Map(),
     secure = new Map(),
     events = [];
@@ -78,6 +79,7 @@ function fixture() {
         .sort()
         .filter((id) => id > after)
         .slice(0, limit),
+    ...extra,
   });
   const start = async (projectId = '11') => {
     const out = await control.resolve('mailboxConnect', { ...admin, projectId }, params);
@@ -87,6 +89,51 @@ function fixture() {
     control.callback({ method: 'GET', queryParameters: { state: [state], code: ['ok'] } });
   return { store, rows, events, provider, control, auth, start, finish };
 }
+test('only a project administrator can store the wake address, bound to the resolver site and project', async () => {
+  const calls = [];
+  const f = fixture({
+    wake: {
+      configure: async (...args) => calls.push(args),
+      configured: async () => calls.length > 0,
+    },
+  });
+  const payload = {
+    url: 'https://example.org/test',
+    token: 'fictional',
+    cloudId: 'other',
+    projectId: '12',
+  };
+  const ctx = { ...admin, cloudId: 'resolver-site' };
+  await assert.rejects(
+    f.control.resolve('mailboxSetScreeningFlow', { ...ctx, accountId: 'office' }, payload),
+    /administrator/,
+  );
+  assert.equal(calls.length, 0);
+  const result = await f.control.resolve('mailboxSetScreeningFlow', ctx, payload);
+  assert.deepEqual(calls, [
+    ['11', { url: payload.url, token: payload.token, cloudId: ctx.cloudId }],
+  ]);
+  assert.equal(result.screeningFlowReady, true);
+  assert.ok(
+    !JSON.stringify(result).includes(payload.url) &&
+      !JSON.stringify(result).includes(payload.token),
+  );
+});
+test('disconnect clears the held subjects only for the grant it removed', async () => {
+  const f = fixture();
+  await f.finish(await f.start());
+  const route = await f.auth.connection('11');
+  const key =
+    'mail-connection:11:' +
+    createHash('sha256')
+      .update(JSON.stringify([route.connectionId]))
+      .digest('hex');
+  await f.store.write(key, 0, { held: [{ subject: 'Fictional original' }] });
+  await f.control.resolve('mailboxDisconnect', admin);
+  const { data } = await f.store.read(key);
+  assert.deepEqual(data.held, []);
+  assert.equal(data.heldClosed, true);
+});
 test('mailbox controls require a real project administrator and an explicitly registered office owner', async () => {
   const f = fixture();
   await assert.rejects(

@@ -1,7 +1,8 @@
-import { kvs, Filter, FilterConditions } from '@forge/kvs';
+import { kvs, Filter, FilterConditions, WhereConditions } from '@forge/kvs';
 import { createHash } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { requireThat } from './model.js';
+import { caseIntakePage, casePageSize } from './request-identity.js';
 
 const AUDIT_PAGE = 20;
 const conflict = 'Another update arrived. Refresh before saving.';
@@ -128,6 +129,51 @@ export function makeStore(client) {
     if (record?.data.archive) record.data.audit = [record.data.archive.lastEvent];
     return record;
   }
+  async function caseIntakes(projectId, after = '') {
+    const prefix = 'case:' + projectId + ':';
+    requireThat(
+      /^\d+$/.test(projectId) && (!after || after.startsWith(prefix)),
+      'Invalid valuation case range.',
+    );
+    // Case IDs start with a digit. Keeping the last physical key lets a long
+    // historical check resume after a Forge invocation or an expired query cursor.
+    const page = await client
+      .entity('appraisal')
+      .query()
+      .index('by-key')
+      .where(WhereConditions.between(after ? after + '#' : prefix, prefix + ':'))
+      .sort('ASC')
+      .limit(casePageSize)
+      .getMany();
+    return caseIntakePage(
+      projectId,
+      after,
+      page.results,
+      Boolean(page.nextCursor) || page.results?.length === casePageSize,
+    );
+  }
+  function appendClaims(tx, writes) {
+    for (const { key, expected, data, checkOnly } of writes) {
+      if (checkOnly) tx.check(key, conditionalHead(expected));
+      else tx.set(key, sized({ revision: expected + 1, data }), conditionalHead(expected));
+    }
+    return tx;
+  }
+  async function commitRequestClaims(writes, enrollment) {
+    try {
+      if (enrollment) await write(enrollment.key, 0, enrollment.data, undefined, undefined, writes);
+      else await appendClaims(client.transact(), writes).execute();
+      return true;
+    } catch (error) {
+      const heads = await Promise.all(writes.map((w) => head(w.key)));
+      if (
+        heads.some((row, i) => (row?.revision || 0) !== writes[i].expected) ||
+        (enrollment && (await head(enrollment.key)))
+      )
+        return false;
+      throw error;
+    }
+  }
   async function pdfDownload(key, part) {
     const saved = await client.get(key);
     if (saved == null) return undefined;
@@ -166,7 +212,7 @@ export function makeStore(client) {
     }
     return { ...info, ...(part === undefined ? {} : { part: index }), base64 };
   }
-  async function write(key, expected, data, artifact, consumedInboxKey) {
+  async function write(key, expected, data, artifact, consumedInboxKey, requestClaims = []) {
     requireThat(Number.isSafeInteger(expected) && expected >= 0, 'Refresh before saving.');
     const inbox = isInboxKey(key);
     if (inbox) requireThat(expected === 0, conflict);
@@ -247,11 +293,13 @@ export function makeStore(client) {
     try {
       // Content-addressed parts are private until the CAS below publishes their descriptor.
       // Stage larger payloads in bounded transactions; retries reuse exactly the same keys.
-      const publishedCount = 1 + parts.length + (consumed ? 1 + inboxParts.length : 0);
+      const publishedCount =
+        1 + parts.length + requestClaims.length + (consumed ? 1 + inboxParts.length : 0);
       if (
         blobs.size + publishedCount > 25 ||
         Buffer.byteLength(JSON.stringify([...blobs])) +
           Buffer.byteLength(JSON.stringify(parts)) +
+          Buffer.byteLength(JSON.stringify(requestClaims)) +
           Buffer.byteLength(JSON.stringify(record)) >
           3400000
       ) {
@@ -264,6 +312,7 @@ export function makeStore(client) {
         blobs.clear();
       }
       const tx = client.transact().set(key, record, conditionalHead(expected));
+      appendClaims(tx, requestClaims);
       if (consumed) {
         // Retain the first-writer tombstone so a stale delivery cannot create this job again.
         tx.set(
@@ -285,6 +334,8 @@ export function makeStore(client) {
   return {
     read,
     summary,
+    caseIntakes,
+    commitRequestClaims,
     write,
     file: async (key) => readValue(await client.get(key)),
     fileInfo: (key) => pdfDownload(key),

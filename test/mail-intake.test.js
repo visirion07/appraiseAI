@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { config } from './fixtures.js';
-import { parseMailIntake, readMailProgress, makeMailIntake } from '../src/mail-intake.js';
+import {
+  clearHeldMail,
+  parseMailIntake,
+  readMailProgress,
+  readMailSummary,
+  makeMailIntake,
+} from '../src/mail-intake.js';
 
 const formed = [
   'Requester: Meridian',
@@ -11,7 +17,7 @@ const formed = [
   'Property type: independent house',
   'Purpose: Mortgage',
 ].join('\n');
-function fixture() {
+function fixture(overrides = {}) {
   const start = Date.parse('2026-12-01T06:00:00Z');
   let timestamp = start + 60000;
   const records = new Map();
@@ -97,6 +103,12 @@ function fixture() {
     async enroll(fields) {
       enrollments.push(fields);
     },
+    screen: async () => ({ status: 'valuation' }),
+    identity: {
+      screen: async () => ({ state: 'new' }),
+      bind: async ({ issueId, issueKey }) => ({ state: 'bound', issueId, issueKey }),
+    },
+    ...overrides,
   });
   return {
     store,
@@ -116,6 +128,323 @@ function fixture() {
   };
 }
 const file = (id) => ({ id, name: id + '.pdf', mime: 'application/pdf', size: 3 });
+const bind = async ({ issueId, issueKey }) => ({ state: 'bound', issueId, issueKey });
+
+test('literal Rovo fields complete a prose request; quoted, unsupported and conflicting facts remain missing', () => {
+  const message = {
+    receivedAt: '2026-12-01',
+    subject: 'Mortgage valuation of an Independent house',
+    body: 'Meridian requests a valuation for Devan at 14 Pine Road, parcel J42.\n> Requester: Historic Bank',
+  };
+  const intake = {
+    bank: 'Meridian',
+    applicant: 'Devan',
+    address: '14 Pine Road',
+    propertyId: 'J42',
+    type: 'Independent house',
+    purpose: 'Mortgage',
+    territory: 'Northern region',
+    source: 'Phone',
+  };
+  const complete = parseMailIntake(message, config, intake);
+  assert.deepEqual(complete.reasons, []);
+  assert.equal(complete.intake.type, 'Independent house');
+  assert.equal(complete.intake.source, 'Email');
+  assert.equal(complete.intake.territory, '');
+  const date = '2026-12-07';
+  const dated = (prose) =>
+    parseMailIntake({ ...message, body: prose + '\n' + message.body }, config, {
+      ...intake,
+      effectiveDate: date,
+    }).intake.effectiveDate;
+  assert.equal(dated('Please value the property as of ' + date + '.'), date);
+  assert.equal(dated('Deliver the report by ' + date + '.'), '');
+  assert.equal(dated('> Effective valuation date: ' + date), '');
+  const conflict = parseMailIntake(
+    { ...message, body: 'Requester: Other Bank\n' + message.body },
+    config,
+    { ...intake, propertyId: '42', address: 'Historic Bank' },
+  );
+  for (const key of ['bank', 'propertyId', 'address'])
+    assert.equal(conflict.intake[key], undefined);
+  assert.match(conflict.reasons.join(' '), /Confirm Requester/);
+  assert.match(conflict.reasons.join(' '), /Property identifier/);
+  const historical = parseMailIntake(
+    {
+      ...message,
+      body: 'Please see prior correspondence.\nFrom: X\nSent: Monday\n' + message.body,
+    },
+    config,
+    intake,
+  );
+  assert.equal(historical.intake.applicant, undefined);
+});
+
+test('irrelevant and uncertain mail has no Jira or original, while a waiting Rovo job lets the rest of its page proceed', async () => {
+  let ready = false;
+  const screened = [];
+  const f = fixture({
+    screen: async (input) => {
+      screened.push(input);
+      if (input.subject === 'Pending') return { status: ready ? 'valuation' : 'pending' };
+      return {
+        status:
+          input.subject === 'Private newsletter'
+            ? 'irrelevant'
+            : input.subject === 'Unknown intent'
+              ? 'uncertain'
+              : 'valuation',
+      };
+    },
+  });
+  for (const [id, subject, body] of [
+    ['p', 'Pending', 'Applicant: Demo owner'],
+    ['i', 'Private newsletter', 'Personal mailing body'],
+    ['u', 'Unknown intent', 'Check the agenda'],
+    ['v', 'New appraisal', formed],
+  ])
+    f.message(id, body, [file(id)]).subject = subject;
+  assert.equal((await f.intake.poll(f.options)).status, 'screening');
+  let progress = await readMailProgress(f.store, '20', 'gen1');
+  assert.equal(progress.screening.stage, 'rovo');
+  assert.equal(progress.waiting, null);
+  assert.deepEqual(progress.outcomes, { irrelevant: 1, uncertain: 1, enrolled: 1 });
+  assert.deepEqual([...f.uploads.keys()], ['v']);
+  assert.equal(f.issued.size, 1);
+  assert.ok(
+    screened.every((x) => x.connectionId === 'gen1' && x.marker.startsWith('appraise-mail-')),
+  );
+  assert.doesNotMatch(
+    JSON.stringify([...f.records.values()]),
+    /Private newsletter|Personal mailing body|Unknown intent|Check the agenda/,
+  );
+  ready = true;
+  assert.equal((await f.intake.poll(f.options)).status, 'complete');
+  progress = await readMailProgress(f.store, '20', 'gen1');
+  assert.equal(progress.screening, null);
+  assert.equal(progress.outcomes.triage, 1);
+  assert.equal(f.issued.size, 2);
+  assert.equal(f.enrollments.length, 1);
+});
+
+test('missing, failed or malformed screening and duplicate adapters always hold the ticket', async () => {
+  for (const overrides of [
+    { screen: undefined },
+    {
+      screen: async () => {
+        throw Error('temporarily unavailable');
+      },
+    },
+    { screen: async () => ({ status: 'yes' }) },
+    { screen: async () => ({ status: 'valuation', intake: ['bad'] }) },
+    { identity: undefined },
+    { identity: { bind, screen: async () => ({ state: 'new', weak: 'false' }) } },
+    {
+      identity: {
+        bind,
+        screen: async () => {
+          throw Error('unavailable historical index');
+        },
+      },
+    },
+  ]) {
+    const f = fixture(overrides);
+    f.message('candidate', formed, [file('plan')]);
+    assert.equal((await f.intake.poll(f.options)).status, 'screening');
+    assert.equal((await readMailProgress(f.store, '20', 'gen1')).waiting, null);
+    assert.equal(f.issued.size, 0);
+    assert.equal(f.uploads.size, 0);
+    assert.equal(f.enrollments.length, 0);
+  }
+});
+
+test('a linked or possible duplicate has no second ticket; a weak unmatched valuation is office triage', async () => {
+  let ready = false;
+  const f = fixture({
+    identity: {
+      bind,
+      screen: async ({ intake }) => {
+        if (intake.reference === 'D')
+          return ready
+            ? { state: 'duplicate', issueId: '85', issueKey: 'VAL-85' }
+            : { state: 'pending' };
+        if (intake.reference === 'A')
+          return { state: 'review', reason: 'Check two possible requests.' };
+        return {
+          state: 'new',
+          weak: true,
+          reason: 'Confirm the identity before opening the case.',
+        };
+      },
+    },
+  });
+  for (const ref of ['D', 'A', 'W'])
+    f.message(ref, formed + '\nRequest reference: ' + ref, [file(ref)]);
+  assert.equal((await f.intake.poll(f.options)).status, 'screening');
+  let progress = await readMailProgress(f.store, '20', 'gen1');
+  assert.equal(progress.screening.stage, 'duplicates');
+  assert.deepEqual(progress.outcomes, { review: 1, triage: 1 });
+  assert.deepEqual([...f.uploads.keys()], ['W']);
+  ready = true;
+  assert.equal((await f.intake.poll(f.options)).status, 'complete');
+  progress = await readMailProgress(f.store, '20', 'gen1');
+  assert.equal(progress.lastDecision.state, 'duplicate');
+  assert.equal(progress.lastDecision.issueKey, 'VAL-85');
+  assert.equal(f.issued.size, 1);
+  assert.equal(f.enrollments.length, 0);
+  const duplicate = [...f.records.values()].map((r) => r.data).find((r) => r.state === 'duplicate');
+  assert.equal(duplicate.existingIssueId, '85');
+  assert.equal(duplicate.intake, undefined);
+  assert.equal(duplicate.filePages, undefined);
+});
+
+test('revocation after a positive decision stops Jira writes and a new grant screens existing unfinished imports again', async () => {
+  let active = true;
+  const stale = fixture({
+    screen: async () => {
+      active = false;
+      return { status: 'valuation' };
+    },
+  });
+  stale.options.isActive = async () => active;
+  stale.message('one');
+  assert.equal((await stale.intake.poll(stale.options)).status, 'inactive');
+  assert.equal(stale.issued.size, 0);
+  const f = fixture({
+    screen: async ({ connectionId }) => ({
+      status: connectionId === 'gen1' ? 'valuation' : 'uncertain',
+    }),
+  });
+  f.message('old', formed, [file('first'), file('second')]);
+  assert.equal((await f.intake.poll({ ...f.options, maxFiles: 1 })).status, 'progress');
+  const prior = [...f.records.entries()].find(([, r]) => r.data.messageId === 'old');
+  // An interrupted original from an earlier app release has no bound positive screen.
+  delete prior[1].data.screenedWith;
+  assert.equal(
+    (await f.intake.poll({ ...f.options, connectionId: 'new-grant' })).status,
+    'complete',
+  );
+  assert.equal(f.issued.size, 1);
+  assert.deepEqual([...f.uploads.keys()], ['first']);
+  assert.equal(f.enrollments.length, 0);
+  const legacy = await f.intake.provenance('20', '10');
+  assert.equal(legacy.state, 'held');
+  assert.equal(legacy.screeningDecision, 'uncertain');
+  assert.equal(legacy.subject, '');
+  assert.equal(legacy.guard, undefined);
+  const summary = await readMailSummary(f.store, '20', '10');
+  assert.equal(summary.guard.key, prior[0]);
+  assert.equal(summary.guard.expected, (await f.store.read(prior[0])).revision);
+  assert.equal(summary.screeningDecision, 'uncertain');
+  assert.match(legacy.reasons.join(' '), /could not be confirmed/);
+});
+
+test('the admin review list keeps the newest 20 verified valuation subjects for this grant and purges them on disconnect', async () => {
+  const f = fixture({
+    identity: {
+      bind,
+      screen: async () => ({
+        state: 'review',
+        reason: 'Check the engagement.',
+        issueKey: 'VAL-91',
+      }),
+    },
+  });
+  for (let i = 1; i <= 23; i++) {
+    const item = f.message('item' + i, formed + '\nPrivate body details.');
+    item.subject = 'Potential repeat ' + i;
+    item.receivedAt = new Date(f.start + i * 1000).toISOString();
+  }
+  // A stopped process may have recorded a held subject before it finalized the compact receipt.
+  const write = f.store.write;
+  let stopped = false;
+  f.store.write = async (key, ...args) => {
+    if (!stopped && key.startsWith('mail-receipt:') && args[1]?.state === 'review') {
+      stopped = true;
+      throw Error('worker interrupted');
+    }
+    return write(key, ...args);
+  };
+  await assert.rejects(f.intake.poll(f.options), /interrupted/);
+  assert.equal((await readMailProgress(f.store, '20', 'gen1')).held.length, 1);
+  for (let n = 0; n < 5; n++) await f.intake.poll(f.options);
+  const { held } = await readMailProgress(f.store, '20', 'gen1');
+  assert.equal(held.length, 20);
+  assert.equal(new Set(held.map((entry) => entry.marker)).size, 20);
+  assert.deepEqual(
+    held.map((entry) => entry.subject),
+    Array.from({ length: 20 }, (_, i) => 'Potential repeat ' + (23 - i)),
+  );
+  assert.deepEqual(Object.keys(held[0]).sort(), [
+    'issueKey',
+    'marker',
+    'reason',
+    'receivedAt',
+    'subject',
+  ]);
+  assert.equal(held[0].issueKey, 'VAL-91');
+  assert.doesNotMatch(JSON.stringify([...f.records.values()]), /Private body details/);
+  assert.equal(f.issued.size, 0);
+  f.forward();
+  const next = { ...f.options, connectionId: 'new-grant' };
+  await f.intake.poll(next);
+  assert.deepEqual((await readMailProgress(f.store, '20', 'new-grant')).held, []);
+  await clearHeldMail(f.store, '20', 'gen1');
+  await clearHeldMail(f.store, '20', 'gen1');
+  assert.deepEqual((await readMailProgress(f.store, '20', 'gen1')).held, []);
+  assert.doesNotMatch(JSON.stringify([...f.records.values()]), /Potential repeat/);
+});
+
+test('a positive-looking clipped snippet never authorizes a ticket or leaks its subject into the review list', async () => {
+  let called = false;
+  const f = fixture({
+    screen: async () => {
+      called = true;
+      return { status: 'valuation' };
+    },
+  });
+  const item = f.message('clipped', formed, [file('original')]);
+  item.bodyTruncated = true;
+  item.subject = 'Please value this property for a mortgage';
+  await f.intake.poll(f.options);
+  assert.equal(called, false);
+  assert.equal(f.issued.size, 0);
+  assert.equal(f.uploads.size, 0);
+  assert.equal(f.enrollments.length, 0);
+  assert.deepEqual((await readMailProgress(f.store, '20', 'gen1')).held, []);
+  assert.doesNotMatch(JSON.stringify([...f.records.values()]), /Please value this property/);
+});
+
+test('an interrupted review-list write cannot restore a subject after its authorization is cleared', async () => {
+  const f = fixture({ identity: { bind, screen: async () => ({ state: 'review' }) } });
+  f.message('legacy').subject = 'Removal race subject';
+  let active = true,
+    reached,
+    finish;
+  f.options.isActive = async () => active;
+  const atWrite = new Promise((resolve) => {
+    reached = resolve;
+  });
+  const hold = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const write = f.store.write;
+  f.store.write = async (key, revision, data) => {
+    if (key.startsWith('mail-connection:') && data.held?.length) {
+      reached();
+      await hold;
+    }
+    return write(key, revision, data);
+  };
+  const poll = f.intake.poll(f.options);
+  await atWrite;
+  active = false;
+  await clearHeldMail(f.store, '20', 'gen1');
+  finish();
+  assert.equal((await poll).status, 'inactive');
+  assert.deepEqual((await readMailProgress(f.store, '20', 'gen1')).held, []);
+  assert.doesNotMatch(JSON.stringify([...f.records.values()]), /Removal race subject/);
+});
 
 test('label extraction uses only the current request and never defaults absent fields or guesses a property type', () => {
   const incomplete = parseMailIntake(
@@ -220,6 +549,90 @@ test('lost create response waits for Jira search indexing, then adopts the origi
   assert.equal(f.enrollments.length, 1);
 });
 
+test('a lost Jira create response is reconciled before a changed alias can skip the old ticket', async () => {
+  const f = fixture();
+  f.message('moved', formed, [file('deed')]).eligible = true;
+  const create = f.jira.createIssue;
+  f.jira.createIssue = async (input) => {
+    await create(input);
+    throw Error('lost response');
+  };
+  await assert.rejects(f.intake.poll(f.options), /lost response/);
+  f.source.getMessage = async ({ id }) => ({ id, eligible: false });
+  const find = f.jira.findIssue;
+  f.jira.findIssue = async () => null;
+  const changed = {
+    ...f.options,
+    folder: 'to:office+second@example.invalid',
+    connectionId: 'gen2',
+  };
+  assert.equal((await f.intake.poll(changed)).status, 'waiting');
+  f.jira.findIssue = find;
+  assert.equal((await f.intake.poll(changed)).status, 'complete');
+  const recovered = await f.intake.provenance('20', '10');
+  assert.equal(recovered.state, 'held');
+  assert.equal(recovered.screeningDecision, 'uncertain');
+  assert.equal(f.issued.size, 1);
+  assert.equal(f.uploads.size, 0);
+  assert.equal(f.enrollments.length, 0);
+});
+
+test('loss of an original after its identity claim releases only the fenced no-POST receipt', async () => {
+  let reserved = false,
+    release;
+  const f = fixture({
+    identity: {
+      bind,
+      screen: async () => {
+        reserved = true;
+        return { state: 'new', reservation: 4 };
+      },
+      reservation: async () => (reserved ? 4 : null),
+      release: async (args) => {
+        release = args;
+        reserved = false;
+        return true;
+      },
+    },
+  });
+  f.message('candidate', formed).eligible = true;
+  const write = f.store.write;
+  let crash = true;
+  f.store.write = async (key, rev, data) => {
+    if (crash && key.startsWith('mail-receipt:') && data.filePages) {
+      crash = false;
+      throw Error('stored claim only');
+    }
+    return write(key, rev, data);
+  };
+  await assert.rejects(f.intake.poll(f.options), /stored claim/);
+  assert.equal(reserved, true);
+  f.source.getMessage = async ({ id }) => ({ id, eligible: false });
+  assert.equal((await f.intake.poll(f.options)).status, 'complete');
+  assert.equal(reserved, false);
+  assert.equal(release.reservation, 4);
+  const stored = await f.store.read(release.receiptGuard.key);
+  assert.equal(stored.revision, release.receiptGuard.expected);
+  assert.equal(stored.data.createAttempt, undefined);
+  assert.equal(stored.data.issueId, undefined);
+  assert.equal(f.issued.size, 0);
+});
+
+test('a superseded request reservation fences a prepared worker before its Jira POST', async () => {
+  const f = fixture({
+    identity: {
+      bind,
+      screen: async () => ({ state: 'new', reservation: 4 }),
+      reservation: async () => null,
+    },
+  });
+  f.message('candidate');
+  assert.equal((await f.intake.poll(f.options)).status, 'screening');
+  assert.equal(f.issued.size, 0);
+  const stored = [...f.records.values()].find((r) => r.data.messageId === 'candidate');
+  assert.equal(stored.data.createAttempt, false);
+});
+
 test('an attachment upload with a lost response is reconciled without a second upload', async () => {
   const f = fixture();
   f.message('one', formed, [file('deed')]);
@@ -316,7 +729,7 @@ test('revocation during a provider download stops the next Jira side effect and 
   assert.equal((await f.intake.poll(f.options)).status, 'inactive');
 });
 
-test('an exact local window excludes the rounded Gmail edge and a missing message is surfaced for triage', async () => {
+test('an exact local window excludes the rounded Gmail edge and unreadable mail creates no ticket', async () => {
   const f = fixture();
   const edge = f.message('edge');
   edge.receivedAt = new Date(f.start + 60000).toISOString();
@@ -327,11 +740,11 @@ test('an exact local window excludes the rounded Gmail edge and a missing messag
     return get(args);
   };
   await f.intake.poll(f.options);
-  assert.equal(f.issued.size, 1);
-  assert.equal((await f.intake.provenance('20', '10')).state, 'triage');
+  assert.equal(f.issued.size, 0);
+  assert.equal((await readMailProgress(f.store, '20', 'gen1')).outcomes.uncertain, 1);
   f.forward();
   await f.intake.poll(f.options);
-  assert.equal(f.issued.size, 2);
+  assert.equal(f.issued.size, 1);
   assert.equal(f.enrollments.length, 1);
 });
 

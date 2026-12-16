@@ -213,7 +213,7 @@ export function makeMailAuth({ provider, store, secrets, callbackUrl, now = Date
       needsReconnect: false,
     }));
     await cleanup(change.previous.active?.grant, change.previous.pending?.proof);
-    return { connected: false };
+    return { connected: false, connectionId: change.previous.active?.connectionId || '' };
   }
   async function isActive(projectId, connectionId, ownerId) {
     const { active } = await read(projectId);

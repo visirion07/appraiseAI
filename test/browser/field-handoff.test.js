@@ -108,6 +108,7 @@ test(
     await page.goto(url + '/?workspace=1&as=office');
     await go('Create valuation');
     await go('Use fictional request');
+    await page.getByLabel('Request reference').fill('DATE-TEST-25');
     await page.getByLabel('Branch / area office').fill('Format pipeline demo');
     await page.getByLabel('Effective valuation date').fill('2026-12-11');
     const enrolled = page.waitForRequest((req) => req.url().endsWith('/rpc/enroll'));

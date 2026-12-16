@@ -109,15 +109,63 @@ const outcomes = {
   progress: 'More mail to process',
   complete: 'Polling window completed',
   busy: 'Poll already in progress',
+  screening: 'Checking matched email',
   waiting: 'Waiting for Jira',
   inactive: 'Connection inactive',
   error: 'Poll failed',
   reconnect: 'Reconnect required',
   ownerRequired: 'Office assignee needs updating',
 };
+const decisionLabels = {
+  irrelevant: 'Unrelated mail skipped',
+  uncertain: 'Relevance unclear',
+  duplicate: 'Existing valuation found',
+  review: 'Possible duplicate held',
+  triage: 'Sent to office triage',
+  enrolled: 'Valuation opened',
+};
+function ScreeningFlowSettings({ configured, projectId, projectKey, save }) {
+  const [url, setUrl] = useState('');
+  const [token, setToken] = useState('');
+  async function submit() {
+    if (await save(url.trim(), token.trim())) {
+      setUrl('');
+      setToken('');
+    }
+  }
+  return (
+    <details className="source">
+      <summary>Rovo screening flow · {configured ? 'Configured' : 'Setup needed'}</summary>
+      <p>
+        Copy the incoming webhook URL and secret from this project's mail screening flow in Jira
+        Automation. Use project ID <strong>{projectId}</strong> in both appraise.ai actions. Forge
+        sends an empty notification when a matched email is ready for Rovo.
+      </p>
+      {projectKey && (
+        <Link
+          to={'/jira/software/projects/' + encodeURIComponent(projectKey) + '/settings/automation'}
+        >
+          Open project automation
+        </Link>
+      )}
+      <Input label="Jira Automation webhook URL" value={url} type="url" onChange={setUrl} />
+      <Input
+        label="Jira Automation webhook secret"
+        value={token}
+        type="password"
+        autoComplete="new-password"
+        onChange={setToken}
+      />
+      <Button disabled={!url.trim() || !token.trim()} onClick={submit}>
+        Save screening flow
+      </Button>
+    </details>
+  );
+}
 function PollStatus({ status, projectId, recover }) {
   const { progress, lastRun } = status;
   if (!progress && !lastRun) return null;
+  const lastDecision = progress?.lastDecision;
   return (
     <>
       <h3>Polling activity</h3>
@@ -142,6 +190,40 @@ function PollStatus({ status, projectId, recover }) {
             <dd>{dateTime(progress.cursor)}</dd>
             <dt>Messages processed</dt>
             <dd>{progress.processed}</dd>
+            {Object.entries(decisionLabels).map(([key, label]) =>
+              progress.outcomes?.[key] > 0 ? (
+                <React.Fragment key={key}>
+                  <dt>{label}</dt>
+                  <dd>{progress.outcomes[key]}</dd>
+                </React.Fragment>
+              ) : null,
+            )}
+            {lastDecision && decisionLabels[lastDecision.state] && (
+              <>
+                <dt>Last email decision</dt>
+                <dd>
+                  {decisionLabels[lastDecision.state]}
+                  {lastDecision.reason && ' · ' + lastDecision.reason}
+                  {/^[A-Z][A-Z0-9_]*-[1-9]\d*$/.test(lastDecision.issueKey || '') && (
+                    <>
+                      {' '}
+                      · <Link to={'/browse/' + lastDecision.issueKey}>{lastDecision.issueKey}</Link>
+                    </>
+                  )}
+                </dd>
+              </>
+            )}
+            {progress.screening && (
+              <>
+                <dt>Pending check</dt>
+                <dd>
+                  {progress.screening.reason ||
+                    (progress.screening.stage === 'rovo'
+                      ? 'Waiting for the Mailbox Valuation Screener in Jira Automation.'
+                      : 'Checking for an existing valuation.')}
+                </dd>
+              </>
+            )}
             {progress.windowEnd && (
               <>
                 <dt>Current window ends</dt>
@@ -151,6 +233,29 @@ function PollStatus({ status, projectId, recover }) {
           </>
         )}
       </dl>
+      {progress?.held?.length > 0 && (
+        <details className="source">
+          <summary>Possible duplicates to review ({progress.held.length})</summary>
+          <p>
+            Find the original message by subject in the connected mailbox and compare the request
+            references.
+          </p>
+          <ul>
+            {progress.held.map((item) => (
+              <li key={item.marker}>
+                {item.subject || 'Untitled email'} · {dateTime(item.receivedAt)}
+                {item.reason && <span> · {item.reason}</span>}
+                {/^[A-Z][A-Z0-9_]*-[1-9]\d*$/.test(item.issueKey || '') && (
+                  <>
+                    {' '}
+                    · <Link to={'/browse/' + item.issueKey}>{item.issueKey}</Link>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {status.connected && progress?.waiting && (
         <MailRecovery waiting={progress.waiting} projectId={projectId} recover={recover} />
       )}
@@ -231,6 +336,19 @@ export function Mailbox({ ws, run, configure }) {
       ) : (
         <>
           {status.previewMessage && <Notice>{status.previewMessage}</Notice>}
+          {typeof status.screeningFlowReady === 'boolean' && (
+            <ScreeningFlowSettings
+              configured={status.screeningFlowReady}
+              projectId={ws.projectId}
+              projectKey={ws.projectKey}
+              save={(url, token) =>
+                run(async () => {
+                  acceptStatus(await call('mailboxSetScreeningFlow', { url, token }));
+                  return true;
+                })
+              }
+            />
+          )}
           <p role="status">
             {status.connected
               ? 'Mailbox intake is connected.'
@@ -239,6 +357,12 @@ export function Mailbox({ ws, run, configure }) {
                 : status.needsReconnect
                   ? 'Mailbox authorization needs renewal.'
                   : 'Mailbox intake is off.'}
+          </p>
+          <p>
+            Rovo checks the subject and an excerpt of each matching email for a valuation request.
+            The app skips unrelated mail and checks existing cases for duplicates. A new request
+            with missing details goes to the office. The field case document starts when the request
+            is unique and its required details are complete.
           </p>
           {!ws.config.offices.length && (
             <Notice>
@@ -367,20 +491,7 @@ export function Mailbox({ ws, run, configure }) {
                   )
                 )}
               </div>
-              {provider === 'google' ? (
-                <>
-                  <GmailAccess byRecipient={receiveByAddress} />
-                  <p>
-                    Each imported message creates a Jira ticket assigned to the selected office
-                    user. Requests with missing details go to office triage.
-                  </p>
-                </>
-              ) : (
-                <p>
-                  Each new message in the selected folder becomes a Jira valuation ticket assigned
-                  to the office user. Requests with missing details go to office triage.
-                </p>
-              )}
+              {provider === 'google' && <GmailAccess byRecipient={receiveByAddress} />}
               {provider && !status.ready?.[provider] && (
                 <Notice>
                   The app owner can enable {providers[provider]} by setting{' '}

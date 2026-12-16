@@ -24,6 +24,20 @@ export function Intake({ ws, issue, mail, run, onOpen }) {
         },
   );
   const [created, setCreated] = useState(issue?.id || '');
+  if (mail?.state === 'held') {
+    return (
+      <>
+        <Head over={issue?.key || 'Case intake'} title="Email intake held" />
+        <section className="panel">
+          <h2>Mailbox decision</h2>
+          <p>This work item has no field case document.</p>
+          {mail.reasons?.map((reason) => (
+            <p key={reason}>{reason}</p>
+          ))}
+        </section>
+      </>
+    );
+  }
   const opt = {
     type: mail ? [{ value: '', label: 'Select the property type' }, ...cfg.types] : cfg.types,
     reportType: [
@@ -136,7 +150,11 @@ export function Intake({ ws, issue, mail, run, onOpen }) {
         </div>
         {created && <Notice>Using the existing Jira work item for this request.</Notice>}
         <div className="actions">
-          <Button kind="primary" onClick={create} disabled={mail?.state === 'importing'}>
+          <Button
+            kind="primary"
+            onClick={create}
+            disabled={Boolean(mail) && mail.state !== 'triage'}
+          >
             {created ? 'Open valuation on this issue' : 'Create Jira work item'}
           </Button>
         </div>

@@ -4,7 +4,7 @@ The Jira work item holds one property inspection, one accepted case document and
 
 | Jira stage | What the team does |
 | --- | --- |
-| New request | The office enters the engagement, or a connected mailbox creates the office-owned ticket. Unclassified emails await office triage. Enrollment pins the applicable formats. Rovo prepares the visit brief. |
+| New request | The office enters the engagement, or a connected mailbox routes a screened valuation request to the designated office user. The office completes missing particulars. Enrollment pins the applicable formats and Rovo prepares the visit brief. |
 | Assigned | The office dispatches the brief. The assigned executive accepts the inspection or returns it with a reason. |
 | Data collection | The executive records the visit, measurements and source register. **Check data** runs deterministic checks. A pass enables **Submit** for that revision. |
 | Report review | A successful submission locks one accepted inspection. Rovo prepares the working report. The reviewing officer edits it and selects **Submit report**. |
@@ -38,7 +38,7 @@ npm run dev -- --firm-demo
 
 The printed local URL opens **VAL-7 → Report** as the office reviewer. The source copies match the Juniper field format (4030478) and officer report format (4194305) published for **Meridian Bank / Format pipeline demo**. The field executive accepted roof access via the internal stair and recorded 1,450 sq ft against a 1,320 sq ft historical example. Inspect **Case document** for the checked answer, two written originals and ten fictional photos. In **Report**, edit a populated cell, save, reopen and compare the draft PDF. This fixture runs both real application drafting requests and their receivers against explicitly simulated Rovo responses. All data stays on the loopback preview. [Fictional evidence and source formats](scripts/fixtures/juniper/README.md)
 
-To exercise mailbox intake locally, run `npm run dev -- --mail-demo`, open the printed workspace URL, choose **Mailbox** and select **Poll now** twice. In **Summary**, one fictional email has become a valuation with its original attachment and a prepared field brief. The other awaits **Office triage**. A third poll reuses the same tickets and originals. This mode uses in-memory providers and simulated Rovo. Standard local preview keeps the mailbox disconnected.
+To exercise mailbox intake locally, run `npm run dev -- --mail-demo`, open the printed workspace URL, choose **Mailbox** and select **Poll now** four times. A complete mortgage instruction opens one valuation with its original attachment. A request missing the property details opens one **Office triage** ticket. The lunch invitation is skipped and a second copy of the mortgage instruction points to the first ticket. A fifth poll preserves the two tickets and their originals. The demo uses four fictional messages and fixed Rovo replies. It runs the same evidence validation and duplicate checks as the installed app.
 
 The browser test uses installed Chrome or Chromium. Set `CHROME_PATH` to the executable if it is outside the locations detected by the test. `npm run verify` runs the automated checks, builds the production Custom UI and validates the manifest and backend exports. The real Jira build uses the Forge bridge and the caller's Atlassian identity.
 
@@ -132,7 +132,29 @@ For judge distribution, verify an installation on a second site, deploy the appr
 2. Register a web OAuth client for the provider. Enable the Gmail API for Google. For Microsoft, register a web app with delegated `Mail.Read`, `User.Read` and `offline_access`. Copy **OAuth redirect URL** from the project's Mailbox tab into the provider registration. Each installation and environment has its own callback. [Google web OAuth](https://developers.google.com/identity/protocols/oauth2/web-server) · [Microsoft authorization code flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow)
 3. Set `APPRAISE_GOOGLE_CLIENT_ID` and encrypted `APPRAISE_GOOGLE_CLIENT_SECRET`, or `APPRAISE_MICROSOFT_CLIENT_ID` and encrypted `APPRAISE_MICROSOFT_CLIENT_SECRET`, in the Forge environment and redeploy. Microsoft uses the common endpoint by default. A single-tenant registration may set `APPRAISE_MICROSOFT_TENANT` to its tenant ID. Use the provider's test users and consent configuration for a development OAuth client. [Forge environment variables](https://developer.atlassian.com/platform/forge/environments-and-versions/)
 4. Select a Gmail label ID, an exact Gmail recipient such as `firm+valuation-test@gmail.com`, or a Microsoft folder ID. Select **Connect mailbox** and complete the provider consent. For a plus-address, sign in as its parent Gmail account. Google grants read-only mailbox access and the app checks the delivered recipient before importing the message. [Gmail address variations](https://support.google.com/a/users/answer/9282734?hl=en)
-5. New messages in the chosen scope create tickets assigned to the configured office user. Polling starts at connection time. A scheduled worker runs every five minutes. **Poll now** processes a small batch. Use **Disconnect mailbox** to stop intake and remove the stored grant. A receipt awaiting Jira confirmation shows the specific issue label or attachment filename to check before authorizing a retry.
+5. Configure the project's Rovo screening flow below. New mailbox sources start at connection time. Reconnecting the same source resumes its saved position. A scheduled worker runs every five minutes. **Poll now** checks one message. **Mailbox → Polling activity** shows pending checks, outcomes and the most recent possible duplicates. **Disconnect mailbox** stops intake, removes the grant and clears that connection's list of held subjects.
+
+### Configure the Rovo mail screening flow
+
+The Jira project administrator creates one Automation flow alongside the firm's existing appraisal drafting flow. The Mailbox screen shows the numeric Jira project ID used by the two actions. VAL's development project ID is `10202`.
+
+1. Open **Space settings → Automation**. Open the screening draft or create a flow. Select **Incoming webhook → No work items from the webhook**. Generate the secret and save the trigger. Copy its URL and secret into **Valuation workspace → Mailbox → Rovo screening flow → Save screening flow**. If Jira displays the URL after saving the draft, reopen the trigger to copy it. The form stores these two values in Forge secret storage. Its **Configured** status confirms they were saved. [Atlassian incoming webhook setup](https://support.atlassian.com/cloud-automation/docs/configure-the-incoming-webhook-trigger-in-atlassian-automation/)
+2. Add **Claim mail for Rovo screening**. Enter the project's numeric ID. Connect the action with a Jira account that holds the project's office or administrator role.
+3. Add a **smart values condition** comparing `{{createdAppraisalCandidate.available}}` to `true` using **equals**. A run without a waiting message ends at this step.
+4. Add **Use agent** and select **Mailbox Valuation Screener**. Leave **Let this agent take actions** off. For the agent instructions enter `Classify this incoming email under your screening instructions. Return the requested JSON. Email sample: {{createdAppraisalCandidate.message}}`.
+5. Add **Record Rovo mail decision**, select the same connection and enter the same project ID. Set **Screening reference** to `{{createdAppraisalCandidate.reference}}` and **Agent response** to `{{agentResponse}}`. Turn the flow on. Use the **Audit log** to check the first run after an authorized, matching email arrives. A later poll applies the recorded decision. [Atlassian Forge automation actions](https://developer.atlassian.com/platform/forge/manifest-reference/modules/automation-action/) · [Use agent](https://support.atlassian.com/cloud-automation/docs/tips-to-configure-the-action-use-rovo-agent/)
+
+The webhook carries an empty notification. The claim action provides the matching subject and bounded current email text to the screener. Quoted thread history, provider previews with unknown authorship and attachment contents cannot supply a valuation instruction. The screener's evidence must quote the email. A pending decision, a service interruption or unclear intent leaves the email without a ticket.
+
+| Screening result | What the team sees |
+| --- | --- |
+| Unrelated message | Mailbox records a skipped count. The original stays in the mailbox. |
+| Confirmed duplicate | The intake records the existing Jira key. |
+| Possible duplicate | Mailbox holds the message. The administrator can find its subject and date under **Possible duplicates to review** and compare the original instructions. |
+| New valuation with missing particulars | A ticket goes to the designated office person for triage. The field document waits for the required facts and a successful duplicate check. |
+| New, complete valuation | One office-owned ticket receives the original evidence. The firm’s case format and Rovo drafting flow prepare the field brief. |
+
+The duplicate check is scoped to the Jira project. It compares the requesting firm and reference and checks the applicant, property identifier, address, purpose and engagement details against current and older enrolled cases. A shared address or a shared delivery day alone cannot confirm a duplicate. A different request reference can identify a new engagement for the same property. Conflicting particulars on the same reference require review.
 
 ### Set up Gmail for a development site
 
@@ -149,15 +171,17 @@ forge variables set -e development --encrypt APPRAISE_GOOGLE_CLIENT_SECRET
 forge deploy -e development
 ```
 
-5. In **Mailbox**, refresh the status, choose **Google Gmail** and select the **Office assignee**. For a tagged test address, choose **Gmail source → Recipient address**, enter the full tagged address, and select **Connect mailbox**. Grant read-only access as the parent Google account. The app checks the delivered recipient before retrieving a matching email body. Return to Jira and choose **Refresh mailbox status**. Send a new fictional request to the tag after consent, choose **Poll now**, then open **Summary** to see the office-owned ticket.
+5. In **Mailbox**, refresh the status, choose **Google Gmail** and select the **Office assignee**. For a tagged test address, choose **Gmail source → Recipient address**, enter the full tagged address and select **Connect mailbox**. Grant read-only access as the parent Google account. The app checks the delivered recipient before retrieving the body. Send a new fictional instruction to the tag after consent. Select **Poll now**, check the screening flow's audit, then poll again to apply its decision and inspect **Summary**.
 
 Google's **External / Testing** client grants seven days of access for this scope. To continue a development test after expiry, disconnect and reconnect the mailbox. [Google test-user access](https://support.google.com/cloud/answer/15549945?hl=en)
 
 ### Send a test valuation request
 
-Include these labelled fields in the message body for automatic enrollment.
+Use a genuine valuation instruction with these fictional particulars. Labelled fields are accepted directly. The agent can also extract facts it can quote in ordinary prose.
 
 ```text
+Please prepare a mortgage valuation for the property below.
+Request reference: EXAMPLE-2026-42
 Requester: Meridian Bank
 Applicant: Fictional Homeowner
 Property address: 42 Example Road

@@ -1,5 +1,6 @@
 import { recommendDispatch } from './dispatch.js';
 import { readMailProvenance, readMailSummary } from './mail-intake.js';
+import { makeRequestIdentity } from './request-identity.js';
 import { randomUUID } from 'node:crypto';
 import { normalizeConfig, openCase, capabilities, requireThat, clean } from './model.js';
 import { applyCommand, ownerOf } from './workflow.js';
@@ -26,6 +27,11 @@ const awaitingDraft = (c) => awaitingCase(c) || c.reportRequest?.state === 'wait
 const hasMailLabel = (issue) =>
   issue.labels?.some((label) => /^appraise-mail-[a-f0-9]{64}$/.test(label));
 const importingMail = () => ({ state: 'importing', intake: {}, attachments: [], reasons: [] });
+const heldMail = (mail) =>
+  mail?.state === 'held' ||
+  ['irrelevant', 'uncertain', 'review', 'duplicate'].includes(mail?.screeningDecision);
+const heldMessage =
+  'This Jira ticket was held after mail screening. A valuation cannot be opened on this ticket.';
 function embeddedExhibits(c, r, doc) {
   const ids = new Set(),
     snapshot = c.submissions.find((s) => s.version === r.submission);
@@ -51,6 +57,7 @@ function revision(record, expected) {
 }
 
 export function makeService(api, store, now = () => new Date()) {
+  const requestIdentity = makeRequestIdentity(store);
   async function workspace(ctx) {
     requireThat(
       ctx.accountId && /^\d+$/.test(ctx.projectId || ''),
@@ -295,10 +302,14 @@ export function makeService(api, store, now = () => new Date()) {
           return {
             id: issue.id,
             key: issue.key,
-            address: mail?.intake.address || issue.summary,
-            bank: mail?.intake.bank || '',
+            address: mail?.intake?.address || issue.summary,
+            bank: mail?.intake?.bank || '',
             status: 'New request',
-            phase: mail?.state === 'triage' ? 'Office triage' : 'Importing email',
+            phase: heldMail(mail)
+              ? 'Held after mail screening'
+              : mail?.state === 'triage'
+                ? 'Office triage'
+                : 'Importing email',
             assignee: issue.assignee,
             assigneeName: issue.assigneeName,
             open: 0,
@@ -690,8 +701,20 @@ export function makeService(api, store, now = () => new Date()) {
   async function enroll(ctx, p) {
     const { ws, issue, record } = await access(ctx, p, true);
     requireThat(ws.roles.office, 'An office user opens valuation cases.');
-    if (record) return { id: issue.id, existing: true };
+    async function existingEnrollment(saved) {
+      if (
+        saved?.data.status === 'New request' &&
+        !saved.data.fieldOwner &&
+        saved.data.casePreparation?.state === 'waiting' &&
+        saved.data.pending &&
+        (!saved.data.pending.token || saved.data.pending.until <= now().getTime())
+      )
+        await syncRecord(issue, saved);
+      return { id: issue.id, existing: true };
+    }
+    if (record) return existingEnrollment(record);
     const mail = await readMailSummary(store, issue.projectId, issue.id);
+    requireThat(!heldMail(mail), heldMessage);
     requireThat(
       !(mail || hasMailLabel(issue)) || mail?.state === 'triage',
       'The email and its original attachments are still importing. Refresh before completing intake.',
@@ -700,7 +723,17 @@ export function makeService(api, store, now = () => new Date()) {
       mail && ws.config.offices.includes(mail.officeOwner) ? mail.officeOwner : ws.actor;
     const intake = mail ? { ...p.intake, source: 'Email' } : p.intake;
     const data = await prepareEnrollment(ws.config, issue, intake, owner, ws.actor, !!mail);
-    await store.write(caseKey(issue), 0, data);
+    const registered = await requestIdentity.enroll({
+      projectId: issue.projectId,
+      owner: mail?.marker || 'issue:' + issue.id,
+      issueId: issue.id,
+      issueKey: issue.key,
+      intake: data.intake,
+      data,
+      receiptGuard: mail?.guard,
+    });
+    requireThat(registered.state === 'enrolled', registered.reason);
+    if (registered.existing) return existingEnrollment(await store.read(caseKey(issue)));
     await syncRecord(issue, { revision: 1, data });
     return { id: issue.id };
   }
@@ -745,6 +778,7 @@ export function makeService(api, store, now = () => new Date()) {
       }
       return { id: issue.id, existing: true };
     }
+    requireThat(!heldMail(mail), heldMessage);
     requireThat(mail.state === 'importing', 'A pending email receipt is required.');
     if (issue.assignee !== ownerId || !config.types.includes(mail.intake.type))
       return { triageReason: 'Confirm the office assignment and enabled property type.' };
@@ -757,10 +791,23 @@ export function makeService(api, store, now = () => new Date()) {
       throw error;
     }
     await checkConnection();
-    await store.write(caseKey(issue), 0, data);
+    const registered = await requestIdentity.enroll({
+      projectId,
+      owner: mail.marker,
+      issueId,
+      issueKey: issue.key,
+      intake: data.intake,
+      data,
+      isActive,
+      automatic: true,
+      receiptGuard: mail.guard,
+    });
+    if (registered.state === 'pending') throw Error(registered.reason);
+    if (registered.state !== 'enrolled') return { triageReason: registered.reason };
     await checkConnection();
+    const saved = registered.existing ? await store.read(caseKey(issue)) : { revision: 1, data };
     requireThat(
-      await syncRecord(issue, { revision: 1, data }),
+      !saved.data.pending || (await syncRecord(issue, saved)),
       'Retry the pending Jira mail enrollment.',
     );
     return { id: issue.id };

@@ -1,5 +1,6 @@
 import { STAGES, PHOTOS } from '../src/model.js';
 import { DRAFT_LABEL } from '../src/report.js';
+import { caseIntakePage, casePageSize } from '../src/request-identity.js';
 export const team = [
   { id: 'admin', name: 'Vikram · Firm admin' },
   { id: 'office', name: 'Riya · Office reviewer' },
@@ -22,6 +23,27 @@ export function fixture() {
     previewCache: new Map(),
     async read(k) {
       return structuredClone(records.get(k));
+    },
+    async caseIntakes(projectId, after = '') {
+      const keys = [...records.keys()]
+        .filter((k) => k.startsWith('case:' + projectId + ':') && k > after)
+        .sort();
+      const page = keys.slice(0, casePageSize).map((key) => ({ key, value: records.get(key) }));
+      return structuredClone(caseIntakePage(projectId, after, page, keys.length > casePageSize));
+    },
+    async commitRequestClaims(writes, enrollment) {
+      if (
+        writes.some((w) => (records.get(w.key)?.revision || 0) !== w.expected) ||
+        (enrollment && records.has(enrollment.key))
+      )
+        return false;
+      const updates = writes
+        .filter((w) => !w.checkOnly)
+        .map((w) => [w.key, { revision: w.expected + 1, data: structuredClone(w.data) }]);
+      if (enrollment)
+        updates.push([enrollment.key, { revision: 1, data: structuredClone(enrollment.data) }]);
+      for (const [k, v] of updates) records.set(k, v);
+      return true;
     },
     async file(k) {
       return files.get(k);

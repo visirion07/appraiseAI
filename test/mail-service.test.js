@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeMailIntake } from '../src/mail-intake.js';
+import { makeMailIntake, readMailProgress } from '../src/mail-intake.js';
+import { makeRequestIdentity } from '../src/request-identity.js';
 import { makeService } from '../src/service.js';
 import { fixture } from '../scripts/fixture.js';
 import { config, intake } from './fixtures.js';
@@ -15,11 +16,12 @@ const structured = [
   'Purpose: Mortgage',
 ].join('\n');
 
-async function setup(body = structured, overrides = {}) {
+async function setup(body = structured, overrides = {}, beforePoll) {
   const site = fixture();
   const configAtIntake = { ...config, offices: ['office', 'colleague'], ...overrides };
   await site.store.write('config:20', 0, configAtIntake);
   const service = (actor) => makeService(site.api(actor), site.store);
+  if (beforePoll) await beforePoll(site, service);
   let row;
   let captured;
   const jira = {
@@ -36,6 +38,8 @@ async function setup(body = structured, overrides = {}) {
   const importer = makeMailIntake({
     store: site.store,
     jira,
+    screen: async () => ({ status: 'valuation' }),
+    identity: makeRequestIdentity(site.store),
     now: () => new Date(at),
     async enroll(args) {
       captured = args;
@@ -70,6 +74,28 @@ async function setup(body = structured, overrides = {}) {
   });
   return { site, service, row, captured };
 }
+
+test('a new email with the manual valuation’s engagement reference links that original ticket without another case', async () => {
+  let manual;
+  const reference = 'DEMO-REF-15';
+  const { site, row, captured } = await setup(
+    structured + '\nRequest reference: ' + reference,
+    {},
+    async (site, service) => {
+      manual = site.createIssue('Manual request');
+      await service('office').enroll(ctx('office'), {
+        issueId: manual.id,
+        intake: { ...intake, applicant: 'Example', propertyId: '42', reference },
+      });
+    },
+  );
+  assert.equal(row, undefined);
+  assert.equal(captured, undefined);
+  const progress = await readMailProgress(site.store, '20', 'session-1');
+  assert.equal(progress.outcomes.duplicate, 1);
+  assert.equal(progress.lastDecision.issueKey, manual.key);
+  assert.equal((await site.store.read('case:20:' + manual.id)).data.officeOwner, 'office');
+});
 
 test('complete mail is enrolled once under the configured office owner, audited as automatic, and starts Rovo', async () => {
   const { service, row, captured } = await setup();
@@ -151,4 +177,68 @@ test('an ambiguous firm format routes a complete email to office triage without 
   assert.match(detail.mail.reasons.join(' '), /Ambiguous/);
   assert.equal(detail.record, null);
   assert.equal(row.labels.includes('appraise-rovo-requested'), false);
+});
+
+test('an earlier mail ticket rejected on re-screening stays read-only even with complete office intake', async () => {
+  for (const decision of ['duplicate', 'review', 'uncertain', 'irrelevant']) {
+    const { site, service, row } = await setup('Applicant: Example');
+    const { ref } = (await site.store.read('mail-issue:20:' + row.id)).data;
+    const receipt = await site.store.read(ref);
+    await site.store.write(ref, receipt.revision, {
+      ...receipt.data,
+      state: 'held',
+      screeningDecision: decision,
+    });
+    const office = service('colleague');
+    assert.equal((await office.detail(ctx('colleague'), { issueId: row.id })).mail.state, 'held');
+    assert.equal(
+      (await office.list(ctx('colleague'), {})).rows.find((r) => r.id === row.id).phase,
+      'Held after mail screening',
+    );
+    await assert.rejects(
+      office.enroll(ctx('colleague'), {
+        issueId: row.id,
+        intake: { ...intake, source: 'Phone' },
+        screeningDecision: 'valuation',
+      }),
+      /held after mail screening/i,
+    );
+    await assert.rejects(
+      service('app').enrollMail({
+        projectId: '20',
+        issueId: row.id,
+        ownerId: 'office',
+        isActive: async () => true,
+      }),
+      /held after mail screening/i,
+    );
+    assert.equal(await site.store.read('case:20:' + row.id), undefined);
+    assert.ok(!row.labels.includes('appraise-rovo-requested'));
+  }
+});
+
+test('an office save racing a newly held receipt cannot publish a case or its request claims', async () => {
+  const { site, service, row } = await setup('Applicant: Example');
+  const { ref } = (await site.store.read('mail-issue:20:' + row.id)).data;
+  const commit = site.store.commitRequestClaims;
+  let once = true;
+  site.store.commitRequestClaims = async (writes, enrollment) => {
+    if (enrollment && once) {
+      once = false;
+      const receipt = await site.store.read(ref);
+      await site.store.write(ref, receipt.revision, {
+        ...receipt.data,
+        state: 'held',
+        screeningDecision: 'irrelevant',
+      });
+    }
+    return commit(writes, enrollment);
+  };
+  await assert.rejects(
+    service('office').enroll(ctx('office'), { issueId: row.id, intake }),
+    /screening decision changed/i,
+  );
+  assert.equal(await site.store.read('case:20:' + row.id), undefined);
+  assert.equal((await site.store.read(ref)).data.state, 'held');
+  assert.ok(!row.labels.includes('appraise-rovo-requested'));
 });

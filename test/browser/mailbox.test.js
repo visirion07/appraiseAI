@@ -49,6 +49,7 @@ test(
       callbackUrl: 'https://fixture.example/mail-callback',
       progress: null,
       lastRun: null,
+      screeningFlowReady: false,
     };
     let state = structuredClone(base);
     const requests = [];
@@ -69,6 +70,10 @@ test(
       requests.push({ method, args });
       let result;
       if (method === 'mailboxStatus') result = state;
+      if (method === 'mailboxSetScreeningFlow') {
+        state.screeningFlowReady = true;
+        result = state;
+      }
       if (method === 'mailboxConnect') {
         Object.assign(state, { pending: true, ...args });
         result = {
@@ -122,6 +127,18 @@ test(
     await page.goto(url + '/?workspace=1&as=admin');
     await button('Mailbox').click();
     await page.getByText('Mailbox intake is off.', { exact: true }).waitFor();
+    await page.getByText('Rovo screening flow · Setup needed', { exact: true }).click();
+    const webhook =
+      'https://api-private.atlassian.com/automation/webhooks/jira/a/00000000-0000-4000-8000-000000000000/10000000-0000-4000-8000-000000000000';
+    await page.getByLabel('Jira Automation webhook URL').fill(webhook);
+    await page.getByLabel('Jira Automation webhook secret').fill('fictional-test-value');
+    await button('Save screening flow').click();
+    await page.getByText('Rovo screening flow · Configured', { exact: true }).waitFor();
+    assert.equal(await page.getByLabel('Jira Automation webhook secret').inputValue(), '');
+    assert.deepEqual(requests.find((r) => r.method === 'mailboxSetScreeningFlow').args, {
+      url: webhook,
+      token: 'fictional-test-value',
+    });
     assert.equal(await page.getByLabel('OAuth redirect URL').inputValue(), base.callbackUrl);
     await page.getByLabel('Mailbox provider').selectOption('google');
     await expectGmailScope('with the selected Gmail label');
@@ -129,7 +146,7 @@ test(
     await page.getByLabel('Mailbox provider').selectOption('microsoft');
     await page.getByLabel('Microsoft folder ID').fill('valuation-intake');
     await page.getByLabel('Office assignee').selectOption('office');
-    assert.ok(await page.getByText(/Each new message/).isVisible());
+    assert.ok(await page.getByText(/Rovo checks the subject/).isVisible());
     await button('Connect mailbox').click();
     await page.getByText('Waiting for mailbox consent.', { exact: true }).waitFor();
     assert.deepEqual(requests.find((r) => r.method === 'mailboxConnect').args, {
@@ -228,7 +245,7 @@ test(
 );
 
 test(
-  'the default preview is disconnected and the opt-in demo imports each fictional request exactly once',
+  'four matched emails produce one valuation, one triage ticket, one skipped email and one duplicate',
   { timeout: 90000 },
   async (t) => {
     const browser = await chromium.launch({ executablePath });
@@ -266,17 +283,23 @@ test(
     await page.getByText(/Fictional mailbox\. Select Poll now/).waitFor();
     await page.getByText('demo+valuations@example.org', { exact: true }).waitFor();
     const before = (await rpc('list')).rows;
-    await click('Poll now');
-    await click('Poll now');
+    for (let i = 0; i < 4; i++) await click('Poll now');
     const status = await rpc('mailboxStatus', {}, 'admin');
     assert.equal(status.lastRun.status, 'complete', JSON.stringify(status.lastRun));
-    assert.equal(status.progress.processed, 2);
+    assert.equal(status.progress.processed, 4);
+    assert.deepEqual(status.progress.outcomes, {
+      enrolled: 1,
+      triage: 1,
+      irrelevant: 1,
+      duplicate: 1,
+    });
     const rows = (await rpc('list')).rows;
     const fresh = rows.filter((r) => !before.some((existing) => existing.id === r.id));
     assert.equal(fresh.length, 2);
     const enrolled = fresh.find((r) => r.address === '18 Fictional Park Road, Jaipur');
     const triage = fresh.find((r) => r.phase === 'Office triage');
     assert.ok(enrolled && triage && enrolled.id !== triage.id, JSON.stringify(fresh));
+    assert.equal(status.progress.lastDecision.issueKey, enrolled.key);
     assert.equal(triage.assignee, 'office');
     const received = await rpc('detail', { issueId: enrolled.id });
     assert.equal(received.mail.state, 'enrolled');

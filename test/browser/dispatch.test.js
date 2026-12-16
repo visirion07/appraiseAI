@@ -102,6 +102,7 @@ test(
     await page.goto(url + '/?workspace=1&as=office');
     await go('Create valuation');
     await go('Use fictional request');
+    await page.getByLabel('Request reference').fill('ROSTER-TEST-25');
     await go('Create Jira work item');
     const selector = page.getByLabel('Assign field executive');
     await selector
@@ -255,5 +256,14 @@ test(
     await page.getByText('Confirm the requested property.').waitFor();
     await page.getByText('Original attachments (1)').click();
     await page.getByRole('button', { name: 'survey.pdf' }).waitFor();
+    state = 'held';
+    await page.reload();
+    await page.getByRole('heading', { name: 'Email intake held' }).waitFor();
+    await page.getByText('Confirm the requested property.').waitFor();
+    assert.equal(
+      await page.getByRole('button', { name: 'Open valuation on this issue' }).count(),
+      0,
+    );
+    assert.equal(await page.getByLabel('Property address').count(), 0);
   },
 );

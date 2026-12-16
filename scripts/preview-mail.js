@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { makeMailControl } from '../src/mail-control.js';
 import { attachmentName } from '../src/mail-jira.js';
+import { makeMailScreening } from '../src/mail-screening.js';
+import { makeRequestIdentity } from '../src/request-identity.js';
 import { makeService } from '../src/service.js';
 import { team } from './fixture.js';
 
@@ -12,39 +14,92 @@ const sampleFile = Buffer.from(
 
 function demoMessages(start) {
   const header = { from: 'Fictional loan desk <desk@example.org>', eligible: true };
+  const instruction = 'Please prepare a mortgage valuation for this property.';
+  const complete = {
+    ...header,
+    id: 'fictional-mail-1',
+    subject: 'Fictional mortgage valuation instruction',
+    receivedAt: new Date(start - 2500).toISOString(),
+    reply: { decision: 'valuation', evidence: instruction },
+    body: [
+      instruction,
+      'Reference: INTAKE-DEMO-18',
+      'Requester: Meridian Bank',
+      'Applicant: Fictional borrower',
+      'Property address: 18 Fictional Park Road, Jaipur',
+      'Property ID: MAIL-DEMO-18',
+      'Property type: Independent house',
+      'Purpose: Mortgage',
+      'Inspection territory: Jaipur West',
+    ].join('\n'),
+    attachments: [
+      {
+        id: 'sample-instruction',
+        name: 'sample-instruction.txt',
+        mime: 'text/plain',
+        size: sampleFile.length,
+      },
+    ],
+  };
+  const incomplete =
+    'Please arrange a property valuation. The address and visit details will follow.';
+  const lunch = 'Please choose your lunch for Friday.';
   return [
-    {
-      ...header,
-      id: 'fictional-mail-1',
-      subject: 'Fictional mortgage valuation instruction',
-      receivedAt: new Date(start - 2000).toISOString(),
-      body: [
-        'Requester: Meridian Bank',
-        'Applicant: Fictional borrower',
-        'Property address: 18 Fictional Park Road, Jaipur',
-        'Property ID: MAIL-DEMO-18',
-        'Property type: Independent house',
-        'Purpose: Mortgage',
-        'Inspection territory: Jaipur West',
-      ].join('\n'),
-      attachments: [
-        {
-          id: 'sample-instruction',
-          name: 'sample-instruction.txt',
-          mime: 'text/plain',
-          size: sampleFile.length,
-        },
-      ],
-    },
+    complete,
     {
       ...header,
       id: 'fictional-mail-2',
       subject: 'Fictional request awaiting property details',
+      receivedAt: new Date(start - 2000).toISOString(),
+      body: incomplete + '\nRequester: Meridian Bank\nApplicant: Example applicant',
+      reply: { decision: 'valuation', evidence: incomplete },
+      attachments: [],
+    },
+    {
+      ...header,
+      id: 'fictional-mail-3',
+      subject: 'Staff lunch',
+      receivedAt: new Date(start - 1500).toISOString(),
+      body: lunch,
+      reply: { decision: 'irrelevant', evidence: lunch },
+      attachments: [],
+    },
+    {
+      ...complete,
+      id: 'fictional-mail-4',
+      subject: 'Copy of fictional mortgage instruction',
       receivedAt: new Date(start - 1000).toISOString(),
-      body: 'Requester: Meridian Bank\nApplicant: Example applicant\nThe property and visit details will follow.',
       attachments: [],
     },
   ];
+}
+
+// The preview substitutes fixed agent replies only for these fictional messages.
+// Claims, evidence validation, deduplication and Jira routing run the installed app's code.
+function previewScreening(store, messages) {
+  const payloads = new Map();
+  const screening = makeMailScreening(store, {
+    payloads: {
+      getSecret: async (key) => payloads.get(key),
+      setSecret: async (key, value) => payloads.set(key, structuredClone(value)),
+      deleteSecret: async (key) => payloads.delete(key),
+    },
+  });
+  return async function screen(input) {
+    const current = await screening.screen(input);
+    if (current.status !== 'pending') return current;
+    const candidate = await screening.claim(input);
+    if (!candidate.available) return current;
+    const sample = JSON.parse(candidate.message);
+    const message = messages.find((m) => m.subject === sample.subject);
+    if (!message) throw Error('The mail preview expected a fictional message.');
+    await screening.save({
+      ...input,
+      reference: candidate.reference,
+      response: JSON.stringify({ ...message.reply, sampleId: sample.sampleId, fields: {} }),
+    });
+    return screening.screen(input);
+  };
 }
 
 function previewJira(site) {
@@ -134,9 +189,9 @@ export function makePreviewMailbox(site, demo, draftCase) {
       ready: { google: false, microsoft: false },
       callbackUrl: '',
       previewMessage: !demo
-        ? 'Local preview uses no mail provider. Start npm run dev -- --mail-demo to try two fictional requests.'
+        ? 'Start npm run dev -- --mail-demo to screen four fictional emails locally.'
         : connected
-          ? 'Fictional mailbox. Select Poll now twice to import two sample requests. Restart the demo to reset it.'
+          ? 'Fictional mailbox. Select Poll now four times to screen a complete request, an incomplete request, a lunch invitation and a duplicate. This preview uses simulated Rovo replies.'
           : 'Fictional mailbox disconnected. Restart npm run dev -- --mail-demo to reset it.',
     }),
     isActive: (project, generation, owner) =>
@@ -147,6 +202,7 @@ export function makePreviewMailbox(site, demo, draftCase) {
     access: () => (connected ? route() : null),
     disconnect: () => {
       connected = false;
+      return { connected: false, connectionId: 'fictional-connection' };
     },
     start: () => {
       throw Error('Use the installed Forge app to connect a real mailbox.');
@@ -179,6 +235,8 @@ export function makePreviewMailbox(site, demo, draftCase) {
   return makeMailControl({
     provider,
     auth,
+    screen: previewScreening(site.store, messages),
+    identity: makeRequestIdentity(site.store),
     jira: previewJira(site),
     store: site.store,
     directory: async (after) => (connected && !after ? [projectId] : []),

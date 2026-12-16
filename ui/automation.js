@@ -1,13 +1,15 @@
 import { events, view } from '@forge/bridge';
 
 const form = document.querySelector('form');
-const fields = ['issueKey', 'response'];
 const submit = () => view.submit(Object.fromEntries(new FormData(form)));
 async function configure() {
-  const { extension } = await view.getContext();
-  for (const key of fields) {
-    const saved = extension?.data?.inputs?.[key];
-    if (saved) form.elements.namedItem(key).value = saved;
+  const { moduleKey, extension } = await view.getContext();
+  const template = document.getElementById(moduleKey);
+  if (template instanceof HTMLTemplateElement)
+    form.replaceChildren(template.content.cloneNode(true));
+  for (const input of form.elements) {
+    const saved = extension?.data?.inputs?.[input.name];
+    if (typeof saved === 'string') input.value = saved;
   }
   form.addEventListener('input', submit);
   form.addEventListener('submit', (event) => {

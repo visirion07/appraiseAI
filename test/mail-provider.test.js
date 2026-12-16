@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { makeMailProvider } from '../src/mail-provider.js';
+import { makeMailIntake } from '../src/mail-intake.js';
 
 const env = {
   APPRAISE_GOOGLE_CLIENT_ID: 'google-client',
@@ -367,4 +368,266 @@ test('mismatched primary Delivered-To, missing proof or oversized proof prevents
     }),
   );
   assert.equal((await provider.getMessage({ ...scoped, id: 'm1' })).eligible, true);
+});
+
+const oldRequest =
+  'Please value the apartment for mortgage. Applicant: Old Applicant. Address: Old Road. Property ID: P-11. Requester: Old Bank.';
+const b64 = (x) => Buffer.from(x).toString('base64url');
+function googleHtml(body, extra = []) {
+  return {
+    id: 'm1',
+    internalDate: String(Date.parse(after)),
+    snippet: oldRequest,
+    payload: {
+      mimeType: 'multipart/mixed',
+      headers: [{ name: 'Subject', value: 'Re: Property valuation request' }],
+      parts: [{ mimeType: 'text/html', body: { data: b64(body) } }, ...extra],
+    },
+  };
+}
+test('Gmail keeps the reply author text, strips HTML history and registers attached messages as single originals', async () => {
+  const embedded = {
+    partId: '4',
+    mimeType: 'message/rfc822',
+    body: { attachmentId: 'forward.eml', size: 100 },
+    parts: [
+      { mimeType: 'text/plain', body: { data: b64(oldRequest) } },
+      {
+        partId: '4.2',
+        mimeType: 'application/pdf',
+        filename: 'old-mortgage.pdf',
+        body: { attachmentId: 'old-pdf' },
+      },
+    ],
+  };
+  for (const history of [
+    '<blockquote type="cite"><div>' + oldRequest + '</div></blockquote>',
+    '<div class="gmail_quote gmail_quote_container"><div class="gmail_attr">On Friday:</div>' +
+      oldRequest +
+      '</div>',
+    '<div class="moz-cite-prefix" title="literal > character">On Friday:</div><blockquote>' +
+      oldRequest +
+      '</blockquote>',
+  ]) {
+    const { provider } = fixture(() =>
+      asJson(googleHtml('<div>Thanks</div>' + history, [embedded])),
+    );
+    const m = await provider.getMessage({ ...google, id: 'm1' });
+    assert.equal(m.body.trim(), 'Thanks');
+    assert.deepEqual(
+      m.attachments.map((x) => x.id),
+      ['forward.eml'],
+    );
+    assert.equal(m.attachments[0].mime, 'message/rfc822');
+    assert.equal(m.bodyTruncated, false);
+  }
+});
+
+test('explicit current instructions above or below a quoted block survive while a MIME attachment alone never supplies current text', async () => {
+  const current = 'Please appraise the new flat at Fresh Lane.';
+  const quoted = '<blockquote><p>' + oldRequest + '</p></blockquote>';
+  for (const html of [current + quoted, quoted + '<p>' + current + '</p>']) {
+    const { provider } = fixture(() => asJson(googleHtml(html)));
+    assert.equal((await provider.getMessage({ ...google, id: 'm1' })).body.trim(), current);
+  }
+  const { provider } = fixture(() =>
+    asJson({
+      id: 'm1',
+      internalDate: String(Date.parse(after)),
+      snippet: oldRequest,
+      payload: {
+        mimeType: 'multipart/mixed',
+        parts: [
+          {
+            partId: '0',
+            mimeType: 'message/rfc822',
+            parts: [{ mimeType: 'text/plain', body: { data: b64(oldRequest) } }],
+          },
+        ],
+      },
+    }),
+  );
+  const attached = await provider.getMessage({ ...google, id: 'm1' });
+  assert.equal(attached.body, '');
+  assert.match(attached.attachments[0].unsupportedReason, /unavailable/i);
+});
+
+test('Microsoft requests unique HTML, keeps an intentionally empty unique body and discards Outlook reply headers and later sibling history', async () => {
+  for (const [provided, wanted] of [
+    [
+      {
+        uniqueBody: { contentType: 'html', content: '<div>Thanks</div>' },
+        body: { contentType: 'text', content: oldRequest },
+      },
+      'Thanks',
+    ],
+    [
+      {
+        uniqueBody: { contentType: 'html', content: '' },
+        body: { contentType: 'text', content: oldRequest },
+      },
+      '',
+    ],
+    [
+      {
+        uniqueBody: {
+          contentType: 'html',
+          content:
+            '<p>Thanks</p><div id="divRplyFwdMsg">From: A</div><section>' +
+            oldRequest +
+            '</section>',
+        },
+      },
+      'Thanks',
+    ],
+    [
+      {
+        uniqueBody: {
+          contentType: 'html',
+          content: '<p>Thanks</p><div id="x_divRplyFwdMsg"><p>From: A</p></div>' + oldRequest,
+        },
+      },
+      'Thanks',
+    ],
+    [
+      {
+        uniqueBody: {
+          contentType: 'html',
+          content: '<p>Thanks</p><blockquote>' + oldRequest + '</blockquote>',
+        },
+      },
+      'Thanks',
+    ],
+    [
+      {
+        uniqueBody: {
+          contentType: 'html',
+          content:
+            '<div>Please appraise Fresh Lane.</div><div class="OutlookMessageHeader">From: X</div>' +
+            oldRequest,
+        },
+      },
+      'Please appraise Fresh Lane.',
+    ],
+  ]) {
+    const { provider, requests } = fixture(({ url }) =>
+      url.pathname.endsWith('/attachments')
+        ? asJson({ value: [] })
+        : asJson({
+            id: 'm1',
+            subject: 'Re: Property valuation request',
+            receivedDateTime: after,
+            ...provided,
+          }),
+    );
+    const m = await provider.getMessage({ ...microsoft, id: 'm1' });
+    assert.equal(m.body.trim(), wanted);
+    assert.ok(requests[0].url.searchParams.get('$select').split(',').includes('uniqueBody'));
+    assert.match(requests[0].headers.Prefer, /body-content-type="html"/);
+  }
+});
+
+test('Gmail uses structured HTML quote boundaries when its plain-text alternative was flattened', async () => {
+  const mail = googleHtml('<p>Thanks</p><blockquote>' + oldRequest + '</blockquote>');
+  mail.payload.mimeType = 'multipart/alternative';
+  mail.payload.parts.unshift({
+    mimeType: 'text/plain',
+    body: { data: b64('Thanks ' + oldRequest) },
+  });
+  const { provider } = fixture(() => asJson(mail));
+  assert.equal((await provider.getMessage({ ...google, id: 'm1' })).body, 'Thanks');
+});
+
+test('both provider preview fallbacks hold a positive-looking thread before Rovo, attachments or Jira', async () => {
+  const tooLarge = () => new Response('{}', { headers: { 'Content-Length': '27000000' } });
+  for (const route of [google, microsoft]) {
+    const { provider } = fixture(({ url }) => {
+      if (
+        url.searchParams.get('format') === 'full' ||
+        url.searchParams.get('$select')?.includes('uniqueBody')
+      )
+        return tooLarge();
+      if (url.pathname.endsWith('/attachments')) return asJson({ value: [] });
+      return route.provider === 'google'
+        ? asJson({
+            id: 'm1',
+            internalDate: String(Date.parse(after)),
+            snippet: oldRequest,
+            payload: { headers: [{ name: 'Subject', value: oldRequest }] },
+          })
+        : asJson({
+            id: 'm1',
+            subject: oldRequest,
+            receivedDateTime: after,
+            bodyPreview: oldRequest,
+          });
+    });
+    const rows = new Map(),
+      effects = [];
+    const worker = makeMailIntake({
+      store: {
+        read: async (k) => structuredClone(rows.get(k)),
+        async write(k, expected, data) {
+          assert.equal(rows.get(k)?.revision || 0, expected);
+          rows.set(k, { revision: expected + 1, data: structuredClone(data) });
+        },
+      },
+      now: () => new Date(before),
+      screen: async () => {
+        effects.push('Rovo');
+        return { status: 'valuation' };
+      },
+      jira: {
+        createIssue: async () => {
+          effects.push('Jira');
+        },
+      },
+    });
+    let message;
+    await worker.poll({
+      ...route,
+      projectId: '20',
+      ownerId: 'office',
+      config: { offices: ['office'] },
+      connectionId: 'test',
+      mailboxId: 'fixture',
+      connectedAt: Date.parse(after) - 1000,
+      isActive: async () => true,
+      source: {
+        listMessages: async () => ({ ids: ['m1'], nextPageToken: '' }),
+        async getMessage({ id }) {
+          message = await provider.getMessage({ ...route, id });
+          return message;
+        },
+        getAttachment: async () => {
+          effects.push('download');
+        },
+      },
+    });
+    assert.equal(message.bodyTruncated, true);
+    assert.equal(message.body, '');
+    assert.deepEqual(effects, []);
+    const receipt = [...rows.entries()].find(([k]) => k.startsWith('mail-receipt:'))?.[1].data;
+    assert.equal(receipt.state, 'uncertain');
+    assert.doesNotMatch(JSON.stringify([...rows.values()]), /Old Applicant|Old Road/);
+  }
+});
+
+test('a verified current message remains complete when only an attached original exceeds the byte cap', async () => {
+  const { provider } = fixture(() =>
+    asJson(
+      googleHtml('<div>Please appraise my flat at Fresh Lane.</div>', [
+        {
+          partId: '2',
+          filename: 'plans.pdf',
+          mimeType: 'application/pdf',
+          body: { attachmentId: 'plans', size: 20_000_000 },
+        },
+      ]),
+    ),
+  );
+  const m = await provider.getMessage({ ...google, id: 'm1' });
+  assert.equal(m.bodyTruncated, false);
+  assert.equal(m.body, 'Please appraise my flat at Fresh Lane.');
+  assert.match(m.attachments[0].unsupportedReason, /limit/i);
 });

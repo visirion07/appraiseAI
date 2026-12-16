@@ -1,4 +1,4 @@
-import { makeMailIntake, readMailProgress } from './mail-intake.js';
+import { clearHeldMail, makeMailIntake, readMailProgress } from './mail-intake.js';
 import { mailRecipient } from './mail-provider.js';
 import { requireThat } from './model.js';
 
@@ -8,6 +8,7 @@ const methods = [
   'mailboxDisconnect',
   'mailboxPoll',
   'mailboxConfirmAbsent',
+  'mailboxSetScreeningFlow',
 ];
 export const mailboxMethods = Object.freeze(methods);
 const MAX_PROJECTS = 3;
@@ -18,6 +19,8 @@ const messages = {
   progress: 'More messages or originals remain in this window. The next poll will resume here.',
   busy: 'A poll is already running.',
   waiting: 'Review the pending Jira receipt below before retrying.',
+  screening:
+    'A matched email is waiting for its screening or duplicate check. The next poll resumes the check.',
   idle: 'The mailbox cursor is current.',
   inactive: 'The mailbox connection or routing changed.',
   reconnect: 'Reconnect the account to restore mailbox access.',
@@ -42,6 +45,9 @@ export function makeMailControl({
   directory,
   jira,
   enroll,
+  screen,
+  identity,
+  wake,
   adminWorkspace,
   makeWorker = makeMailIntake,
   now = () => new Date(),
@@ -65,17 +71,23 @@ export function makeMailControl({
   }
   async function status(id) {
     const result = await auth.status(id);
-    const [progress, last] = result.connectionId
-      ? await Promise.all([
-          readMailProgress(store, id, result.connectionId),
-          store.read(lastRunKey(id, result.connectionId)),
-        ])
-      : [null, null];
-    return { ...result, progress, lastRun: last?.data || null };
+    if (result.needsReconnect) await clearHeldMail(store, id, result.connectionId);
+    const [progress, last, screeningFlowReady] = await Promise.all([
+      result.connectionId && readMailProgress(store, id, result.connectionId),
+      result.connectionId && store.read(lastRunKey(id, result.connectionId)),
+      wake ? wake.configured(id) : null,
+    ]);
+    return {
+      ...result,
+      progress: progress || null,
+      lastRun: last?.data || null,
+      screeningFlowReady,
+    };
   }
   async function run(id, { manual = false, confirmation } = {}) {
     const route = await auth.connection(id);
     if (!route.connected) {
+      if (route.needsReconnect) await clearHeldMail(store, id, route.connectionId);
       requireThat(!confirmation, 'Reconnect the mailbox before confirming a missing Jira receipt.');
       return { status: route.needsReconnect ? 'reconnect' : 'inactive' };
     }
@@ -94,6 +106,22 @@ export function makeMailControl({
       store,
       jira,
       now,
+      screen:
+        screen &&
+        (async (input) => {
+          if (!(await isActive())) throw inactive();
+          const decision = await screen(input);
+          if (decision?.status === 'pending' && wake) {
+            await wake.notify({
+              projectId: id,
+              connectionId: route.connectionId,
+              marker: input.marker,
+              isActive,
+            });
+          }
+          return decision;
+        }),
+      identity,
       enroll: async (fields) => {
         if (!(await isActive())) throw inactive();
         return enroll({ ...fields, isActive });
@@ -145,12 +173,15 @@ export function makeMailControl({
         maxMessages: manual ? 1 : 5,
         maxFiles: manual ? 1 : 4,
       });
-      if (outcome.status === 'inactive' && (await auth.connection(id)).needsReconnect)
+      if (outcome.status === 'inactive' && (await auth.connection(id)).needsReconnect) {
+        await clearHeldMail(store, id, route.connectionId);
         return note(id, route.connectionId, { ...outcome, status: 'reconnect' });
+      }
       return await note(id, route.connectionId, outcome);
     } catch (error) {
       const latest = await auth.connection(id);
       const state = latest.needsReconnect ? 'reconnect' : error.inactive ? 'inactive' : 'error';
+      if (state === 'reconnect') await clearHeldMail(store, id, route.connectionId);
       const errorCategory =
         state === 'error' &&
         ([401, 403].includes(error.status)
@@ -173,8 +204,14 @@ export function makeMailControl({
     requireThat(ws.roles.admin, 'Project administrator permission is required.');
     const id = ctx.projectId;
     if (method === 'mailboxStatus') return status(id);
+    if (method === 'mailboxSetScreeningFlow') {
+      requireThat(wake, 'Open the installed Forge app to configure the Rovo screening flow.');
+      await wake.configure(id, { url: p.url, token: p.token, cloudId: ctx.cloudId });
+      return status(id);
+    }
     if (method === 'mailboxDisconnect') {
-      await auth.disconnect(id);
+      const { connectionId } = await auth.disconnect(id);
+      await clearHeldMail(store, id, connectionId);
       return status(id);
     }
     if (method === 'mailboxConnect') {
