@@ -2,12 +2,12 @@
 
 The Jira project page is the firm’s work queue. Each property ticket holds one accepted inspection and its officer’s working report. The current stages are New request, Assigned, Data collection, Report review, Submitted and Closed.
 
-## Current status · 16 December 2026
+## Current status · 17 December 2026
 
 | Milestone | Delivery and outstanding acceptance |
 | --- | --- |
 | 1–4 · Firm formats, field case, inspection, officer report | Implemented. VAL-7 exercised both Rovo drafting steps, mandatory field checks and saved rich-text edits on the development site. |
-| 5 · Installation and live handoff | Jira and Confluence installation checks passed. A second Jira member is registered as a field executive. Rovo prepared the fictional [VAL-9](https://one-atlas-fjtu.atlassian.net/browse/VAL-9) brief and the native Jira assignee changed to that field executive. Their own signed-in acceptance and submission, followed by the officer reviewing the returned ticket, remain open. The hosted VAL-2 panel retrieved the filed report link. Saving that file from hosted Jira remains an open check at the project owner’s request. |
+| 5 · Installation and live handoff | Jira and Confluence installation checks passed. A second Jira member received the initial VAL-9 assignment. On 17 December the office confirmed the Jira reassignment to Aakash. He started the visit, and the live field form accepted text and a dropdown selection in **Data collection**. A separate-account acceptance and submission still needs a live test. The hosted VAL-2 panel retrieved the filed report link. Saving that file from hosted Jira remains an open check at the project owner’s request. [VAL-9](https://one-atlas-fjtu.atlassian.net/browse/VAL-9) |
 | 6 · Mailbox intake | Deployed to VAL in development **4.1.0**. The office applies **ready-for-processing**. Forge groups the tagged messages in each thread, records the Jira result and adds **processing**. The hosted setup shows Google and the office recipient, Aakash Khandelwal. The first live Gmail ticket and return label await mailbox-owner consent. |
 | 7 · Assisted dispatch | Deployed. The VAL administrator can see both field executives and the territory and shift settings. Browser tests cover defining coverage, accepting a recommendation, returning an assignment and overriding the next recommendation. VAL has yet to enter its real territories and working hours. |
 | 8 · Bank-issued Word files | **Deferred · low priority.** Revisit when a firm requests delivery on an original bank-issued Word file. |

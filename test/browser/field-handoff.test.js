@@ -5,7 +5,7 @@ import { chromium } from 'playwright-core';
 import { startPreview } from '../../scripts/dev.mjs';
 
 async function isolatedPreview(t, mode, viewport) {
-  const { server, url } = await startPreview(0, mode);
+  const { server, url, site } = await startPreview(0, mode);
   t.after(
     () =>
       new Promise((resolve, reject) => {
@@ -24,8 +24,84 @@ async function isolatedPreview(t, mode, viewport) {
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(7000);
-  return { page, url };
+  return { page, url, site };
 }
+
+test('a Jira reassignment can be confirmed and the inspection started directly from visit verification', async (t) => {
+  const { page, url, site } = await isolatedPreview(t, 'firm', {
+    width: 390,
+    height: 844,
+  });
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  async function go(name) {
+    await button(name).click();
+    await page.locator('.content[aria-busy="false"]').waitFor();
+  }
+  const admin = { 'X-Preview-Actor': 'admin' };
+  const ws = (
+    await (
+      await page.request.post(url + '/rpc/workspace', {
+        headers: admin,
+        data: {},
+      })
+    ).json()
+  ).data;
+  const configured = await page.request.post(url + '/rpc/configure', {
+    headers: admin,
+    data: {
+      revision: ws.configRevision,
+      config: { ...ws.config, fieldTeam: ['field', 'office'] },
+    },
+  });
+  assert.equal(configured.status(), 200);
+  await page.goto(url + '/?workspace=1&as=office');
+  await go('Create valuation');
+  await go('Use fictional request');
+  await page.getByLabel('Request reference').fill('VISIT-CONTROLS');
+  const enrolling = page.waitForRequest((r) => r.url().endsWith('/rpc/enroll'));
+  await go('Create Jira work item');
+  const { issueId } = (await enrolling).postDataJSON();
+  await go('Assign inspection');
+  await go('Case document');
+  await go('2 Visit verification');
+  const present = page.getByLabel('Person present / relationship');
+  const access = page.getByLabel('Site access');
+  assert.equal(await present.isDisabled(), true);
+  await page.getByText(/Priya.*can accept/i).waitFor();
+  assert.equal(await button('Accept and start inspection').count(), 0);
+
+  // Reproduce a change made in Jira's own assignee picker.
+  Object.assign(site.issues.get(issueId), {
+    assignee: 'office',
+    assigneeName: 'Riya',
+  });
+  await go('Refresh');
+  await go('Use Jira assignee');
+  await page.getByRole('heading', { name: 'Visit verification' }).waitFor();
+  assert.equal(await access.isDisabled(), true);
+  await go('Accept and start inspection');
+  await present.fill('Owner at the inspection');
+  await access.focus();
+  await access.press('f');
+  await access.press('Tab');
+  assert.equal(await access.inputValue(), 'Full access');
+  await page.getByLabel('Occupancy').selectOption('Owner occupied');
+  const appearance = await access.evaluate((el) => getComputedStyle(el).appearance);
+  const padding = await access.evaluate((el) => parseFloat(getComputedStyle(el).paddingInlineEnd));
+  assert.equal(appearance, 'none');
+  assert.ok(padding >= 30, 'The selected text has room for the inset dropdown arrow');
+  await go('Save draft');
+  // Jira remounts its issue panel after the native status changes.
+  await page.goto(url + '/?issue=' + issueId + '&as=office');
+  await page.getByRole('heading', { name: 'Visit verification' }).waitFor();
+  assert.equal(await present.inputValue(), 'Owner at the inspection');
+  assert.equal(await access.inputValue(), 'Full access');
+  assert.equal(await page.getByLabel('Occupancy').inputValue(), 'Owner occupied');
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+    true,
+  );
+});
 
 test(
   'the field case retains its source register and the same skill is readable from Knowledge Brain',

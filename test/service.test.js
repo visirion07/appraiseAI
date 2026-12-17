@@ -486,6 +486,48 @@ test('a changed Jira assignee requires reconciliation; other field users cannot 
     [],
   );
 });
+test('the office can confirm the current Jira field assignee before the visit starts', async () => {
+  const { site, svc, row } = await setup();
+  const scope = { issueId: row.id };
+  async function act(actor, command, args = {}) {
+    const service = makeService(site.api(actor), site.store);
+    const { record } = await service.detail(ctx(actor), scope);
+    return service.change(ctx(actor), { ...scope, revision: record.revision, command, args });
+  }
+  await act('office', 'assign', { accountId: 'field' });
+  await act('field', 'appointment', { appointment: '2026-12-18T09:00' });
+  row.assignee = 'other';
+  const before = await svc.detail(ctx('office'), scope);
+  assert.equal(before.canUseJiraAssignee, true);
+  assert.equal(before.record.data.fieldOwner, 'field');
+  await assert.rejects(act('field', 'useJiraAssignee', { accountId: 'other' }), /office/i);
+  await assert.rejects(act('other', 'start'), /not assigned/i);
+  await assert.rejects(act('office', 'useJiraAssignee', { accountId: 'field' }), /refresh/i);
+  row.assignee = 'outsider';
+  assert.equal((await svc.detail(ctx('office'), scope)).canUseJiraAssignee, false);
+  await assert.rejects(act('office', 'useJiraAssignee', { accountId: 'outsider' }), /refresh/i);
+  row.assignee = 'other';
+  const assignedStatus = row.statusId;
+  row.statusId = config.mapping['Data collection'];
+  assert.equal((await svc.detail(ctx('office'), scope)).canUseJiraAssignee, false);
+  await assert.rejects(act('office', 'useJiraAssignee', { accountId: 'other' }), /refresh/i);
+  row.statusId = assignedStatus;
+  await act('office', 'useJiraAssignee', { accountId: 'other' });
+  const after = await svc.detail(ctx('office'), scope);
+  assert.equal(after.drift, false);
+  assert.equal(after.record.data.fieldOwner, 'other');
+  assert.equal(after.record.data.status, 'Assigned');
+  assert.equal(after.record.data.officeOwner, 'office');
+  assert.equal(after.record.data.appointment, '');
+  assert.equal(after.record.data.audit.at(-1).actor, 'office');
+  assert.match(after.record.data.audit.at(-1).event, /field.*other/);
+  await assert.rejects(act('field', 'start'), /not assigned/i);
+  await act('other', 'start');
+  assert.equal(row.statusId, config.mapping['Data collection']);
+  row.assignee = 'field';
+  assert.equal((await svc.detail(ctx('office'), scope)).canUseJiraAssignee, false);
+  await assert.rejects(act('office', 'useJiraAssignee', { accountId: 'field' }), /refresh/i);
+});
 test('an ambiguous Jira subtask creation is recovered once and linked to the right inspection', async () => {
   const { site, api, svc, row } = await setup();
   const field = makeService(site.api('field'), site.store);

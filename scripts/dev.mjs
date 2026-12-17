@@ -208,7 +208,7 @@ export async function startPreview(port = 0, seed = false) {
     server.listen(port, '127.0.0.1', resolve);
   });
   const url = 'http://127.0.0.1:' + server.address().port;
-  return { server, url, caseUrl: url + casePath };
+  return { server, url, caseUrl: url + casePath, site };
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const seed = process.argv.includes('--mail-demo')

@@ -9,6 +9,58 @@ import { Report } from './report.jsx';
 import { FormatAnswers, HandoffTable } from './field-handoff.jsx';
 import { handoffTables } from '../src/field-handoff.js';
 import { Assignment } from './assignment.jsx';
+function JiraSyncNotice({ detail, ws, change }) {
+  const pending = detail.record.data.pending;
+  if (!pending && !detail.drift) return null;
+  const restoreLabel = detail.canUseJiraAssignee
+    ? 'Restore previous assignee in Jira'
+    : 'Reconcile Jira';
+  return (
+    <Notice warn>
+      <b>{pending ? 'Jira update pending' : 'Jira assignment or workflow changed'}</b>
+      {detail.canUseJiraAssignee ? (
+        <>
+          <p>
+            Jira assigned this visit to {detail.issue.assigneeName || 'a different field executive'}
+            . Confirm that assignment to update the case document.
+          </p>
+          <Button
+            kind="primary"
+            onClick={() => change('useJiraAssignee', { accountId: detail.issue.assignee })}
+          >
+            Use Jira assignee
+          </Button>
+        </>
+      ) : (
+        <>
+          <p>Current Jira status · {detail.issue.statusName}</p>
+          {pending?.error && <p>{pending.error}</p>}
+        </>
+      )}
+      {pending || ws.roles.office ? (
+        <Button kind={detail.canUseJiraAssignee ? 'link' : ''} onClick={() => change('sync')}>
+          {pending ? 'Retry Jira update' : restoreLabel}
+        </Button>
+      ) : (
+        <p>The office can reconcile this case with Jira.</p>
+      )}
+      {pending?.attempted && ws.roles.review && (
+        <Button
+          onClick={() => {
+            if (
+              window.confirm(
+                'Have you checked the Jira parent and confirmed that no correction subtask was created?',
+              )
+            )
+              change('retryCreation', { confirm: true });
+          }}
+        >
+          Retry missing subtask after checking Jira
+        </Button>
+      )}
+    </Notice>
+  );
+}
 function Exceptions({ change }) {
   const [kind, setKind] = useState('Awaiting documents'),
     [reason, setReason] = useState('');
@@ -89,14 +141,13 @@ function Snapshots({ c }) {
 }
 export function CaseView({ ws, detail, run, reload, back }) {
   const c = detail.record.data;
-  const [tab, setTab] = useState(() =>
-    c.status === 'Report review'
-      ? canReviewReport(c, ws.roles, ws.actor)
-        ? 'Report'
-        : 'Case document'
-      : 'Overview',
-  );
-  const [inspectionStep, setInspectionStep] = useState(0);
+  const inspecting = c.phase === 'Inspection in progress' && ws.roles.field && c.fieldOwner === ws.actor;
+  const [tab, setTab] = useState(() => {
+    if (c.status === 'Report review')
+      return canReviewReport(c, ws.roles, ws.actor) ? 'Report' : 'Case document';
+    return inspecting ? 'Case document' : 'Overview';
+  });
+  const [inspectionStep, setInspectionStep] = useState(inspecting ? 1 : 0);
   const change = (command, args = {}) =>
     run(async () => {
       let submitError;
@@ -131,6 +182,7 @@ export function CaseView({ ws, detail, run, reload, back }) {
         setTab('Report');
     });
   const pending = c.pending;
+  const syncNotice = <JiraSyncNotice detail={detail} ws={ws} change={change} />;
   return (
     <>
       {back && (
@@ -152,32 +204,7 @@ export function CaseView({ ws, detail, run, reload, back }) {
       {c.escalated && (
         <Notice warn>Office intervention required after {c.declines} declined assignments.</Notice>
       )}
-      {(pending || detail.drift) && (
-        <Notice warn>
-          <b>{pending ? 'Jira update pending' : 'Jira assignment or workflow changed'}</b>
-          <p>Current Jira status · {detail.issue.statusName}</p>
-          <p>
-            {pending?.error || 'Refresh the assignment and status in Jira before the next action.'}
-          </p>
-          <Button onClick={() => change('sync')}>
-            {pending ? 'Retry Jira update' : 'Reconcile Jira'}
-          </Button>
-          {pending?.attempted && ws.roles.review && (
-            <Button
-              onClick={() => {
-                if (
-                  window.confirm(
-                    'Have you checked the Jira parent and confirmed that no correction subtask was created?',
-                  )
-                )
-                  change('retryCreation', { confirm: true });
-              }}
-            >
-              Retry missing subtask after checking Jira
-            </Button>
-          )}
-        </Notice>
-      )}
+      {tab !== 'Case document' && syncNotice}
       {c.status === 'Report review' &&
         c.accepted > 0 &&
         c.reportRequest &&
@@ -245,6 +272,7 @@ export function CaseView({ ws, detail, run, reload, back }) {
             change={change}
             step={inspectionStep}
             setStep={setInspectionStep}
+            syncNotice={syncNotice}
           />
           {c.submissions.length > 0 && <Snapshots c={c} />}
           {(c.corrections.length > 0 ||

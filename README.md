@@ -15,7 +15,7 @@ Open **VAL-7 → Appraisal case → Report** in the private development project 
 
 On 16 December, the field executive submitted VAL-8 after supplying **Roof access** and passing **Check data**. Rovo prepared report v1 and Jira moved to **Report review**. [Open VAL-8](https://one-atlas-fjtu.atlassian.net/browse/VAL-8)
 
-The separate-account handoff uses VAL-9. Rovo prepared the field brief, then the office assigned the native Jira ticket to a second field executive. Open **Appraisal case → Case document → Accept and start inspection** as that field executive. The **Open field assignment** button on Overview opens the same tab. After the executive submits the checked case document, the officer receives the ticket in **Report review**. [Open VAL-9](https://one-atlas-fjtu.atlassian.net/browse/VAL-9)
+VAL-9 demonstrates a field assignment. If the office changes Jira’s assignee before a visit starts, open **Appraisal case → Case document** and select **Use Jira assignee** to confirm the new field executive. The executive must be on the project’s field team. They can select **Accept and start inspection** from any inspection step to enter **Data collection** and edit the fields. After they submit the checked case document, the officer receives the ticket in **Report review**. [Open VAL-9](https://one-atlas-fjtu.atlassian.net/browse/VAL-9)
 
 ## Run on a laptop
 

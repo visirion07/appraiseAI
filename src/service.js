@@ -51,6 +51,18 @@ function embeddedExhibits(c, r, doc) {
 }
 const permitted = (c, roles, who) =>
   roles.office || roles.review || roles.approve || (roles.field && c.fieldOwner === who);
+function canUseJiraAssignee(ws, c, issue) {
+  return (
+    ws.roles.office &&
+    c.status === 'Assigned' &&
+    !c.phase &&
+    !c.accepted &&
+    !c.pending &&
+    issue.statusId === ws.config.mapping.Assigned &&
+    issue.assignee !== c.fieldOwner &&
+    ws.config.fieldTeam.includes(issue.assignee)
+  );
+}
 function revision(record, expected) {
   requireThat(
     (record?.revision || 0) === expected,
@@ -241,6 +253,7 @@ export function makeService(api, store, now = () => new Date()) {
       draftCheck,
       criteria,
       ready: criteria.every((check) => check.ok),
+      canUseJiraAssignee: canUseJiraAssignee(ws, c, issue),
       drift:
         !c.pending &&
         (issue.statusId !== ws.config.mapping[c.status] || issue.assignee !== ownerOf(c)),
@@ -818,6 +831,24 @@ export function makeService(api, store, now = () => new Date()) {
     requireThat(record, 'Open a valuation case first.');
     revision(record, p.revision);
     const c = record.data;
+    if (p.command === 'useJiraAssignee') {
+      requireThat(ws.roles.office, 'An office user can confirm a field reassignment.');
+      requireThat(
+        canUseJiraAssignee(ws, c, issue) && issue.assignee === p.args?.accountId,
+        'Refresh the case and confirm the current Jira field assignee before the visit starts.',
+      );
+      const previous = c.fieldOwner;
+      c.fieldOwner = issue.assignee;
+      c.appointment = '';
+      c.audit.push({
+        event: 'Field assignment confirmed from Jira · ' + previous + ' → ' + c.fieldOwner,
+        actor: ws.actor,
+        time: now().toISOString(),
+      });
+      // Jira already owns the reassignment. A later change there must not be overwritten.
+      await store.write(caseKey(issue), record.revision, c);
+      return true;
+    }
     if (p.command === 'sync' || p.command === 'retryCreation') {
       requireThat(
         ws.roles.office ||

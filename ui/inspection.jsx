@@ -84,14 +84,14 @@ function CheckFindings({ check, setStep }) {
   );
 }
 
-export function Inspection({ detail, ws, run, change, step, setStep }) {
+export function Inspection({ detail, ws, run, change, step, setStep, syncNotice }) {
   const c = detail.record.data,
     field = ws.roles.field && c.fieldOwner === ws.actor;
-  const editable =
-    field &&
-    ['Inspection in progress', 'Corrections required'].includes(c.phase) &&
-    !c.pending &&
-    !detail.drift;
+  const aligned = !c.pending && !detail.drift;
+  const activeVisit = ['Inspection in progress', 'Corrections required'].includes(c.phase);
+  const awaitingStart = aligned && c.status === 'Assigned' && !c.accepted;
+  const editable = aligned && field && activeVisit && !c.accepted;
+  const fieldName = detail.issue.assigneeName || 'The assigned field executive';
   const [form, setForm] = useState(c.form),
     [evidence, setEvidence] = useState(c.evidence),
     [files, setFiles] = useState(detail.issue.attachments);
@@ -233,6 +233,32 @@ export function Inspection({ detail, ws, run, change, step, setStep }) {
       </div>
       <Steps items={steps} index={step} set={setStep} />
       <h3>{steps[step]}</h3>
+      {syncNotice}
+      {awaitingStart && (
+        <Notice>
+          {field ? (
+            <>
+              <p>Accept this visit to enter the inspection details.</p>
+              <Button kind="primary" onClick={() => change('start')}>
+                Accept and start inspection
+              </Button>
+            </>
+          ) : (
+            <p>{fieldName} can accept the visit and enter the inspection details.</p>
+          )}
+        </Notice>
+      )}
+      {aligned && activeVisit && !field && !c.accepted && (
+        <Notice>{fieldName} is responsible for editing this inspection.</Notice>
+      )}
+      {aligned && c.status === 'New request' && (
+        <Notice>
+          The office assigns the field visit from Overview. The field executive can then accept it.
+        </Notice>
+      )}
+      {c.accepted > 0 && (
+        <Notice>Case document v{c.accepted} is accepted. Open Report to view the valuation.</Notice>
+      )}
       {step === 0 && (
         <>
           <FieldPlan c={c} plan={plan} />
@@ -248,7 +274,7 @@ export function Inspection({ detail, ws, run, change, step, setStep }) {
           <p>
             <b>Required exhibits</b> · {categories.join(', ')}
           </p>
-          {field && (c.status === 'Assigned' || editable) && (
+          {field && (awaitingStart || editable) && (
             <>
               <Input
                 label="Visit appointment"
@@ -261,19 +287,12 @@ export function Inspection({ detail, ws, run, change, step, setStep }) {
               </Button>
             </>
           )}
-          {c.status === 'Assigned' && field && (
-            <>
-              <div className="actions">
-                <Button kind="primary" onClick={() => change('start')}>
-                  Accept and start inspection
-                </Button>
-              </div>
-              <details>
-                <summary>Return assignment to office</summary>
-                <Input label="Decline reason" value={reason} onChange={setReason} />
-                <Button onClick={() => change('decline', { reason })}>Decline assignment</Button>
-              </details>
-            </>
+          {awaitingStart && field && (
+            <details>
+              <summary>Return assignment to office</summary>
+              <Input label="Decline reason" value={reason} onChange={setReason} />
+              <Button onClick={() => change('decline', { reason })}>Decline assignment</Button>
+            </details>
           )}
         </>
       )}
