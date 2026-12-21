@@ -219,23 +219,28 @@ export function makeGmailQueue({ get, write, parseMessage, readAttachment, now =
     const { accessToken, queue } = input;
     const recent = state.kind === 'recent',
       from = state.end - fiveMinutes;
-    const result = await get(
-      accessToken,
-      url('/messages', {
-        labelIds: queue.readyId,
-        includeSpamTrash: true,
-        maxResults: pageSize,
-        pageToken: state.page,
-        // Keeping Processing items in the listing keeps its pagination stable as this app stamps them.
-        q: recent
-          ? 'after:' +
-            (Math.floor(from / 1000) - 1) +
-            ' before:' +
-            (Math.floor(state.end / 1000) + 1)
-          : undefined,
-        fields: 'messages(id,threadId),nextPageToken',
-      }),
-    );
+    const listing = url('/messages', {
+      labelIds: queue.readyId,
+      includeSpamTrash: true,
+      maxResults: pageSize,
+      pageToken: state.page,
+      // Keeping Processing items in the listing keeps its pagination stable as this app stamps them.
+      q: recent
+        ? 'after:' +
+          (Math.floor(from / 1000) - 1) +
+          ' before:' +
+          (Math.floor(state.end / 1000) + 1)
+        : undefined,
+      fields: 'messages(id,threadId),nextPageToken',
+    });
+    let result;
+    try {
+      result = await get(accessToken, listing);
+    } catch (error) {
+      // Gmail returns 204 when neither selected list field is present. Continue into label history.
+      if (error.status !== 204 || error.mailReason !== 'empty_json') throw error;
+      result = {};
+    }
     const candidates = result.messages || [];
     check(
       Array.isArray(candidates) && candidates.length <= pageSize,

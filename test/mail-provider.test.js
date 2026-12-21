@@ -44,6 +44,50 @@ const scopes = {
     'https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/User.Read offline_access',
 };
 
+function gmailDiscovery(respond) {
+  return fixture(({ url }) => {
+    const path = url.pathname.split('/users/me')[1];
+    if (path === '/labels/r')
+      return asJson({ id: 'r', name: 'ready-for-processing', type: 'user' });
+    if (path === '/labels/p') return asJson({ id: 'p', name: 'processing', type: 'user' });
+    return respond(path, url.searchParams);
+  }).provider;
+}
+
+test('a Gmail 204 on the first message list still discovers an older thread tagged after connection', async () => {
+  const provider = gmailDiscovery((path, params) => {
+    if (path === '/messages') {
+      assert.equal(params.get('labelIds'), 'r');
+      return new Response(null, { status: 204 });
+    }
+    assert.equal(path, '/history');
+    assert.equal(params.get('startHistoryId'), queue.historyId);
+    return asJson({
+      historyId: '203',
+      history: [{ labelsAdded: [{ message: { threadId: 'tagged-later' }, labelIds: ['r'] }] }],
+    });
+  });
+  const first = await provider.listReady(google);
+  assert.deepEqual(first.ids, []);
+  assert.ok(first.nextPageToken);
+  const next = await provider.listReady({ ...google, pageToken: first.nextPageToken });
+  assert.deepEqual(next, { ids: ['tagged-later'], nextPageToken: '', checkpoint: '203' });
+});
+
+test('Gmail discovery keeps a missing history checkpoint or an unreadable list retryable', async () => {
+  for (const [status, body, checkpoint] of [
+    [204, null, '201'],
+    [200, '', ''],
+    [200, '<html>', ''],
+  ]) {
+    const provider = gmailDiscovery((path) => {
+      assert.equal(path, checkpoint ? '/history' : '/messages');
+      return new Response(body, { status });
+    });
+    await assert.rejects(provider.listReady({ ...google, checkpoint }), (e) => e.status === status);
+  }
+});
+
 test('both delegated consent URLs use PKCE, offline access and the exact mailbox tagging scopes', async () => {
   for (const name of ['google', 'microsoft']) {
     const { provider, calls } = fixture(() =>

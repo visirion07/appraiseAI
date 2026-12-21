@@ -250,6 +250,26 @@ test('the scheduler continues when one project has an operational failure and co
   assert.ok(!JSON.stringify(outcomes).includes('sensitive error description'));
 });
 
+test('a queue read failure identifies the step without storing or logging mailbox data', async (t) => {
+  const log = t.mock.method(console, 'warn', () => {});
+  const f = fixture();
+  await f.finish(await f.start());
+  f.provider.listReady = async () => {
+    throw Object.assign(Error('private subject or token'), {
+      mailReason: 'empty_json',
+      status: 200,
+    });
+  };
+  await f.control.scheduled();
+  const { lastRun } = await f.control.resolve('mailboxStatus', admin);
+  assert.equal(lastRun.status, 'error');
+  assert.match(lastRun.message, /listing tagged conversations/i);
+  assert.match(lastRun.message, /empty response/i);
+  assert.doesNotMatch(JSON.stringify(lastRun), /private|demo@example/);
+  assert.equal(log.mock.callCount(), 1);
+  assert.doesNotMatch(JSON.stringify(log.mock.calls[0].arguments), /private|demo@example/);
+});
+
 test('the Forge directory commits the active index and grant reference together and pages by project identity', async () => {
   const rows = new Map(),
     filters = [];

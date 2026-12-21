@@ -32,6 +32,43 @@ const errors = {
   rate: 'The service rate limit was reached. The next scheduled poll will retry.',
   temporary: 'The mail provider or Jira is temporarily unavailable. The next poll will retry.',
 };
+const pollSteps = {
+  access: 'Opening the mailbox connection',
+  poll: 'Processing the polling window',
+  listReady: 'Listing tagged conversations',
+  getReadyThread: 'Reading a tagged conversation',
+  getReadyAttachment: 'Reading a tagged attachment',
+  markProcessing: 'Applying the processing tag',
+};
+const pollReasons = {
+  empty_json: 'The provider returned an empty response where the app expected JSON.',
+  invalid_json: 'The provider returned a response the app could not read.',
+  network: 'The app could not complete its request to the mailbox provider.',
+};
+function failureDetail(step, error) {
+  const reason = Object.hasOwn(pollReasons, error.mailReason) ? pollReasons[error.mailReason] : '';
+  const status = error.status ?? error.responseDetails?.status;
+  const http = Number.isInteger(status) && status >= 100 && status <= 599 ? status : 0;
+  // Keep only source coordinates. An error message, URL or stack may contain mailbox data.
+  const frames = String(error.stack || '')
+    .split('\n')
+    .slice(1)
+    .flatMap(
+      (line) =>
+        line.match(
+          /(?:gmail-queue|mail-provider|ready-poll|mail-auth|mail-control|store|index|__forge_wrapper__)\.(?:c?js|mjs):\d+:\d+(?=\)?$)/,
+        ) || [],
+    )
+    .slice(0, 4);
+  console.warn('Mailbox poll failed', JSON.stringify({ step, reason, http, frames }));
+  return [
+    pollSteps[step] + ' failed.',
+    reason || (http ? 'HTTP ' + http + '.' : ''),
+    'The next poll will retry.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
 function inactive() {
   return Object.assign(new Error(messages.inactive), { inactive: true });
 }
@@ -56,7 +93,11 @@ export function makeMailControl({
     const data = {
       status: outcome.status,
       processed: Number.isSafeInteger(outcome.processed) ? outcome.processed : 0,
-      message: errors[outcome.errorCategory] || messages[outcome.status] || messages.error,
+      message:
+        errors[outcome.errorCategory] ||
+        outcome.failureDetail ||
+        messages[outcome.status] ||
+        messages.error,
       at: new Date(now()).toISOString(),
     };
     try {
@@ -116,6 +157,7 @@ export function makeMailControl({
         isActive,
       });
     }
+    let step = 'access';
     try {
       if (!(await isActive())) throw inactive();
       let grant = await auth.access(id);
@@ -136,12 +178,18 @@ export function makeMailControl({
           return provider[method]({ ...args, ...grant, assertActive });
         }
       }
+      const operation = (method) => (args) =>
+        useProvider(method, args).catch((error) => {
+          error.mailStep = method;
+          throw error;
+        });
       const source = {
-        listReady: (args) => useProvider('listReady', args),
-        getReadyThread: (args) => useProvider('getReadyThread', args),
-        getReadyAttachment: (args) => useProvider('getReadyAttachment', args),
-        markProcessing: (args) => useProvider('markProcessing', args),
+        listReady: operation('listReady'),
+        getReadyThread: operation('getReadyThread'),
+        getReadyAttachment: operation('getReadyAttachment'),
+        markProcessing: operation('markProcessing'),
       };
+      step = 'poll';
       const outcome = await worker.poll({
         projectId: id,
         provider: grant.provider,
@@ -177,7 +225,15 @@ export function makeMailControl({
               : error.status >= 500
                 ? 'temporary'
                 : '');
-      return note(id, route.connectionId, { status: state, errorCategory });
+      const detail =
+        state === 'error' && !errorCategory
+          ? failureDetail(Object.hasOwn(pollSteps, error.mailStep) ? error.mailStep : step, error)
+          : '';
+      return note(id, route.connectionId, {
+        status: state,
+        errorCategory,
+        failureDetail: detail,
+      });
     }
   }
   async function resolve(method, ctx, p = {}) {

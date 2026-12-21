@@ -199,7 +199,9 @@ export function makeMailProvider({ fetch: fetcher = globalThis.fetch, env = proc
     try {
       response = await fetcher(url, { ...options, redirect: 'error' });
     } catch {
-      throw Error('The mailbox provider could not be reached. Retry the connection.');
+      throw Object.assign(Error('The mailbox provider could not be reached. Retry the connection.'), {
+        mailReason: 'network',
+      });
     }
     if (!response.ok) {
       const error = new Error('The mailbox provider returned HTTP ' + response.status + '.');
@@ -235,7 +237,10 @@ export function makeMailProvider({ fetch: fetcher = globalThis.fetch, env = proc
     try {
       return JSON.parse(bytes.toString('utf8'));
     } catch {
-      throw Error('The mailbox provider returned unreadable data.');
+      throw Object.assign(Error('The mailbox provider returned unreadable data.'), {
+        mailReason: bytes.length ? 'invalid_json' : 'empty_json',
+        status: response.status,
+      });
     }
   }
   function authorizationUrl({ provider, redirectUri, state, verifier }) {
