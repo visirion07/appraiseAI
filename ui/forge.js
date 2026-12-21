@@ -2,6 +2,9 @@ import { invoke, router, requestJira, rovo, view } from '@forge/bridge';
 import { postOriginal } from './jira-file.js';
 import { sendReportChange } from './report-transfer.js';
 import { CreateIssueModal } from '@forge/jira-bridge';
+// Standalone hosts fall back to the device's color scheme.
+view.theme.enable().catch(() => {});
+
 export const preview = null;
 export const exampleSetup = null;
 export const exampleLocations = [];

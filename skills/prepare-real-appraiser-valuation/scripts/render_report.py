@@ -153,7 +153,7 @@ def sections(model, images):
 def html_report(blocks):
     esc = lambda value: html.escape(str(value)).replace("\n","<br>")
     out = ['<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unsigned valuation draft</title><style>',
-           '@page{size:A4;margin:18mm}body{max-width:175mm;margin:16mm auto;font:10.5pt/1.4 Arial,sans-serif;color:#1b1b1b}h1{font-size:20pt}h2{font-size:14pt;border-bottom:1px solid #e86c3d}h3{font-size:11pt}h1,h2,h3{break-after:avoid;color:#6e351f}table{width:100%;border-collapse:collapse;margin:5pt 0 12pt;table-layout:fixed}th,td{padding:4pt 6pt;border:1px solid #d6c8bf;text-align:left;vertical-align:top;word-wrap:break-word;white-space:normal}th{background:#fff1ea}thead{display:table-header-group}img{max-width:100%;max-height:185mm}p{margin:4pt 0} @media print{body{margin:0;max-width:none}}',
+           '@page{size:A4;margin:18mm}body{max-width:175mm;margin:16mm auto;font:10.5pt/1.4 Arial,sans-serif;color:#20252b}h1{font-size:20pt}h2{font-size:14pt;border-bottom:1px solid #0d9488}h3{font-size:11pt}h1,h2,h3{break-after:avoid;color:#134e4a}table{width:100%;border-collapse:collapse;margin:5pt 0 12pt;table-layout:fixed}th,td{padding:4pt 6pt;border:1px solid #c5cbd0;text-align:left;vertical-align:top;word-wrap:break-word;white-space:normal}th{background:#f0fdfa}thead{display:table-header-group}img{max-width:100%;max-height:185mm}p{margin:4pt 0} @media print{body{margin:0;max-width:none}}',
            '</style></head><body>']
     tags = {"title":"h1","heading":"h2","subheading":"h3","paragraph":"p"}
     for kind, part in blocks:
@@ -290,7 +290,7 @@ def pdf_report(blocks):
                     widths = [0.36,0.64] if n==2 else ([0.21,0.34,0.45] if n==3 else [1/n]*n)
                     spec=''.join('>{\\raggedright\\arraybackslash}p{\\dimexpr '+f'{w:.6f}'+r'\linewidth-2\tabcolsep\relax}' for w in widths)
                     out.append(r'{\small\begin{longtable}{'+spec+'}')
-                    out.append(r'\rowcolor[HTML]{FFF1EA}'+ ' & '.join(r'\textbf{'+tex(c)+'}' for c in cols)+ r' \\ \endhead')
+                    out.append(r'\rowcolor[HTML]{F0FDFA}'+ ' & '.join(r'\textbf{'+tex(c)+'}' for c in cols)+ r' \\ \endhead')
                     out.extend(' & '.join(tex(c) for c in row)+r' \\ \hline' for row in rows)
                     out.append(r'\end{longtable}}')
                 else:

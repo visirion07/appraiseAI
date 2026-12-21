@@ -2,6 +2,7 @@
 
 body {
   margin: 12px;
+  background: var(--canvas);
   color: var(--brand-ink);
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
@@ -9,9 +10,11 @@ input {
   box-sizing: border-box;
   width: 100%;
   padding: 6px 9px;
-  border: 1px solid #bcb6b2;
+  border: 1px solid var(--control-border);
   border-radius: 4px;
   font: inherit;
+  background: var(--surface);
+  color: var(--brand-ink);
 }
 input:focus-visible {
   outline: 2px solid var(--brand-text);

@@ -115,7 +115,7 @@ export function Review({ detail, ws, change }) {
               change={change}
             />
           ))}
-          {!review.flags.length && <Notice>All automated evidence checks passed.</Notice>}
+          {!review.flags.length && <Notice success>All automated evidence checks passed.</Notice>}
           {c.corrections.map((t) => (
             <Correction key={t.number} item={t} can={can} change={change} />
           ))}

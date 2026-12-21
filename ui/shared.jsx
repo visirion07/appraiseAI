@@ -143,8 +143,8 @@ export function Tag({ children }) {
       : '';
   return <span className={'tag ' + tone}>{children}</span>;
 }
-export function Notice({ children, warn = false }) {
-  return <div className={'notice' + (warn ? ' warn' : '')}>{children}</div>;
+export function Notice({ children, warn = false, success = false }) {
+  return <div className={'notice' + (warn ? ' warn' : success ? ' success' : '')}>{children}</div>;
 }
 export function Tabs({ items, value, set, label = 'Sections' }) {
   return (

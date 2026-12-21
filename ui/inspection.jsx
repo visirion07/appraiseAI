@@ -257,7 +257,7 @@ export function Inspection({ detail, ws, run, change, step, setStep, syncNotice 
         </Notice>
       )}
       {c.accepted > 0 && (
-        <Notice>Case document v{c.accepted} is accepted. Open Report to view the valuation.</Notice>
+        <Notice success>Case document v{c.accepted} is accepted. Open Report to view the valuation.</Notice>
       )}
       {step === 0 && (
         <>
@@ -433,7 +433,7 @@ export function Inspection({ detail, ws, run, change, step, setStep, syncNotice 
       )}
       <div className="check-receipt" role="status" aria-atomic="true">
         {currentCheck && (
-          <Notice warn={!currentCheck.passed}>
+          <Notice warn={!currentCheck.passed} success={currentCheck.passed}>
             {currentCheck.passed
               ? 'Data checks passed. This draft is ready to submit.'
               : 'Fix the items marked Action required in Data checks, then check the draft again.'}

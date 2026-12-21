@@ -1,6 +1,6 @@
 .working-report {
   margin: 12px 0 18px;
-  border: 1px solid #cbd7d8;
+  border: 1px solid var(--rule);
   border-radius: 7px;
   overflow: hidden;
 }
@@ -12,7 +12,7 @@
   gap: 4px 7px;
   flex-wrap: wrap;
   padding: 8px 10px;
-  border-bottom: 1px solid #d5dfdf;
+  border-bottom: 1px solid var(--rule);
 }
 .report-outline {
   background: var(--brand-tint);
@@ -35,10 +35,10 @@
 .report-tool-form input,
 .report-tool-form select {
   min-height: 30px;
-  border: 1px solid #c4d1d4;
+  border: 1px solid var(--control-border);
   border-radius: 4px;
   padding: 2px 7px;
-  background: white;
+  background: var(--surface);
   font-size: 12px;
 }
 .report-toolbar button[aria-pressed='true'] {
@@ -63,7 +63,7 @@
   max-height: min(78vh, 840px);
   min-height: 140px;
   overflow: auto;
-  background: white;
+  background: var(--surface);
   overscroll-behavior: contain;
 }
 .report-page .ProseMirror {
@@ -115,7 +115,7 @@
   position: relative;
   min-width: 1.7em;
   padding: 6px 8px;
-  border: 1px solid #d6c8bf;
+  border: 1px solid var(--rule);
   vertical-align: top;
   font-size: inherit;
 }
@@ -132,7 +132,7 @@
   position: absolute;
   inset: 0;
   content: '';
-  background: color-mix(in srgb, var(--brand-orange) 20%, transparent);
+  background: color-mix(in srgb, var(--logo-accent) 20%, transparent);
   pointer-events: none;
 }
 .report-photo {
@@ -146,6 +146,6 @@
 }
 .report-photo figcaption {
   margin-top: 4px;
-  color: #50636b;
+  color: var(--muted);
   font-size: 13px;
 }

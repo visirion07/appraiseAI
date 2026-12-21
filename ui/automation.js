@@ -1,6 +1,9 @@
 import { events, view } from '@forge/bridge';
 import './automation.css';
 
+// Standalone hosts fall back to the device's color scheme.
+view.theme.enable().catch(() => {});
+
 const form = document.querySelector('form');
 const fields = ['issueKey', 'response'];
 const submit = () => view.submit(Object.fromEntries(new FormData(form)));
