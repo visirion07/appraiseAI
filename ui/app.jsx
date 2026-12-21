@@ -249,7 +249,8 @@ function App() {
       )}
       <header className="mast">
         <div className="wordmark">
-          <i aria-hidden="true">a</i>appraise<span>.ai</span>
+          <img src="./app-icon.svg" alt="" width="32" height="32" />
+          appraise<span>.ai</span>
         </div>
         <span className="firm">{ws?.config?.firm || 'Property valuations'}</span>
         {ws && (

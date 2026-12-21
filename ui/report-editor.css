@@ -15,8 +15,8 @@
   border-bottom: 1px solid #d5dfdf;
 }
 .report-outline {
-  background: #edf4f4;
-  color: #31545a;
+  background: var(--brand-tint);
+  color: var(--brand-heading);
   font-size: 13px;
   font-weight: 600;
 }
@@ -27,7 +27,7 @@
 }
 .report-toolbar,
 .report-tool-form {
-  background: #f6f9f9;
+  background: var(--brand-wash);
 }
 .report-toolbar button,
 .report-toolbar select,
@@ -42,9 +42,9 @@
   font-size: 12px;
 }
 .report-toolbar button[aria-pressed='true'] {
-  background: #d6e9e5;
-  border-color: #43827b;
-  color: #0a514f;
+  background: var(--brand-tint);
+  border-color: var(--brand-text);
+  color: var(--brand-text);
 }
 .report-table-tools {
   display: flex;
@@ -72,16 +72,14 @@
   overflow-wrap: anywhere;
 }
 .report-page .ProseMirror:focus-visible {
-  outline: 2px solid #68a99f;
+  outline: 2px solid var(--brand-text);
   outline-offset: -2px;
 }
 .report-page .ProseMirror > :first-child {
   margin-top: 0;
 }
-.report-page h1,
-.report-page h2,
-.report-page h3 {
-  color: #164e51;
+.report-page :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--brand-heading);
   line-height: 1.24;
   margin: 1.1em 0 0.4em;
   scroll-margin-top: 8px;
@@ -103,7 +101,7 @@
   padding-left: 1.6em;
 }
 .report-page a {
-  color: #086573;
+  color: var(--brand-text);
   text-decoration: underline;
 }
 .report-page table {
@@ -117,7 +115,7 @@
   position: relative;
   min-width: 1.7em;
   padding: 6px 8px;
-  border: 1px solid #bbcaca;
+  border: 1px solid #d6c8bf;
   vertical-align: top;
   font-size: inherit;
 }
@@ -126,15 +124,15 @@
   margin-bottom: 0;
 }
 .report-page th {
-  background: #e8f1ef;
+  background: var(--brand-tint);
   text-align: left;
-  color: #224749;
+  color: var(--brand-ink);
 }
 .report-page .selectedCell::after {
   position: absolute;
   inset: 0;
   content: '';
-  background: #359aa629;
+  background: color-mix(in srgb, var(--brand-orange) 20%, transparent);
   pointer-events: none;
 }
 .report-photo {

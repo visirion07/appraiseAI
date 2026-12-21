@@ -74,6 +74,7 @@ modules:
   jira:projectPage:
     - key: valuation-workspace
       title: appraise.ai
+      icon: resource:workspace;app-icon.svg
       resource: workspace
       resolver:
         function: resolver
@@ -87,6 +88,7 @@ modules:
   rovo:agent:
     - key: valuation-context-agent
       name: Valuation Context Agent
+      icon: resource:workspace;app-icon.svg
       description: Explain appraisal evidence, firm guidance and differences with
         historical case records.
       prompt: >
@@ -107,6 +109,7 @@ modules:
         - read-appraisal-knowledge
     - key: appraisal-report-agent
       name: Appraisal Report Agent
+      icon: resource:workspace;app-icon.svg
       description: Prepare field case documents and editable valuation reports using the firm's registered formats.
       prompt: >
         For each Jira request, first call read-appraisal-drafting-task with the issueKey, including

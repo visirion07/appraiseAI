@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { mkdir, copyFile } from 'node:fs/promises';
+import { mkdir, copyFile, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildKnowledge } from './build-knowledge.mjs';
@@ -21,11 +21,14 @@ export async function bundle(local = false) {
     define: { 'process.env.NODE_ENV': '"production"' },
     logLevel: 'warning',
   });
-  await Promise.all(
-    ['index.html', 'app-icon.svg'].map((f) =>
-      copyFile(path.join(root, 'ui', f), path.join(outdir, f)),
-    ),
+  // Jira and Rovo load icons as standalone images, which cannot fetch a nested image file.
+  const icon = await readFile(path.join(root, 'ui/app-icon.svg'), 'utf8');
+  const artwork = await readFile(path.join(root, 'ui/appraise-ai-logo.png'), 'base64');
+  await writeFile(
+    path.join(outdir, 'app-icon.svg'),
+    icon.replace('appraise-ai-logo.png', 'data:image/png;base64,' + artwork),
   );
+  await copyFile(path.join(root, 'ui/index.html'), path.join(outdir, 'index.html'));
   if (!local) {
     const dir = path.join(root, 'static/automation');
     await mkdir(dir, { recursive: true });
@@ -38,6 +41,7 @@ export async function bundle(local = false) {
       target: ['es2022'],
     });
     await copyFile(path.join(root, 'ui/automation.html'), path.join(dir, 'index.html'));
+    await copyFile(path.join(outdir, 'app-icon.svg'), path.join(dir, 'app-icon.svg'));
   }
   return outdir;
 }

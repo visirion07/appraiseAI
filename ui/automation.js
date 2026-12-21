@@ -1,4 +1,5 @@
 import { events, view } from '@forge/bridge';
+import './automation.css';
 
 const form = document.querySelector('form');
 const fields = ['issueKey', 'response'];

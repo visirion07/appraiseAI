@@ -44,6 +44,11 @@ test('appraise.ai cloud installation', async (t) => {
       );
       assert.equal(modules.get('valuation-workspace')?.properties.resolver.function, 'resolver');
       assert.equal(modules.get('valuation-case')?.properties.resolver.function, 'resolver');
+      const icon = modules.get('valuation-case').properties.icon;
+      assert.match(icon, /\/workspace\/app-icon\.svg$/);
+      for (const key of ['valuation-workspace', 'valuation-context-agent', 'appraisal-report-agent']) {
+        assert.equal(modules.get(key)?.properties.icon, icon, key + ' uses the app logo');
+      }
       assert.equal(modules.get('mailbox-callback')?.properties.function, 'mailbox-callback-fn');
       assert.equal(modules.get('mailbox-callback')?.properties.response?.type, 'static');
       assert.equal(modules.get('mailbox-schedule')?.properties.function, 'mailbox-poll-fn');

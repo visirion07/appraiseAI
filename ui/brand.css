@@ -1,0 +1,29 @@
+:root {
+  --brand-orange: #e86c3d;
+  --brand-ink: #1b1b1b;
+  --brand-hover: #dc6032;
+  --brand-text: #97401e;
+  --brand-heading: #6e351f;
+  --brand-tint: #fff1ea;
+  --brand-wash: #fff9f5;
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  color: var(--brand-ink);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.9px;
+}
+.wordmark img {
+  display: block;
+  width: 32px;
+  height: 32px;
+  margin-inline-end: 8px;
+  border-radius: 6px;
+}
+.wordmark span {
+  color: var(--brand-text);
+}

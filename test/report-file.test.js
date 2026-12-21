@@ -72,6 +72,8 @@ test('PDF conversion uses only officer-authored content, preserving section orde
   assert.equal(def.content[1].text[0].italics, true);
   assert.equal(def.content[1].text[0].decoration, 'underline');
   assert.equal(def.content[2].table.body.length, 3);
+  assert.equal(def.content[0].color, '#6e351f');
+  assert.equal(def.content[2].table.body[0][0].fillColor, '#fff1ea');
   assert.equal(def.content[3].ul.length, 1);
   const pdf = await PDFDocument.load(await renderReport(doc, meta));
   assert.match(pdf.getTitle(), /VAL-24.*v2/);

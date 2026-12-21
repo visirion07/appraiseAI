@@ -56,7 +56,7 @@ function formattedText(node, meta) {
       const href = mark.attrs.href;
       if (!href.startsWith('/')) style.link = href;
       else if (meta.siteUrl) style.link = new URL(href, meta.siteUrl).href;
-      style.color = '#145b64';
+      style.color = '#97401e';
       style.decoration = 'underline';
     }
   }
@@ -85,7 +85,7 @@ function drawTable(node, block) {
         stack: cell.content.map(block),
         colSpan: colspan,
         rowSpan: rowspan,
-        ...(header ? { bold: true, fillColor: '#e9f1f0' } : {}),
+        ...(header ? { bold: true, fillColor: '#fff1ea' } : {}),
       };
       col += colspan;
     }
@@ -99,8 +99,8 @@ function drawTable(node, block) {
     layout: {
       hLineWidth: () => 0.4,
       vLineWidth: () => 0.4,
-      hLineColor: () => '#cbd6d5',
-      vLineColor: () => '#cbd6d5',
+      hLineColor: () => '#d6c8bf',
+      vLineColor: () => '#d6c8bf',
     },
     margin: [0, 4, 0, 7],
     fontSize: 9,
@@ -121,7 +121,7 @@ export function reportDefinition(document, meta, images = {}) {
           Object.assign(formatted, {
             headlineLevel: level,
             fontSize: [22, 17, 14, 12, 11, 10][level - 1],
-            color: '#184b4b',
+            color: '#6e351f',
             bold: true,
             margin: [0, 9, 0, 5],
           });
@@ -170,7 +170,7 @@ export function reportDefinition(document, meta, images = {}) {
     },
     pageSize: 'A4',
     pageMargins: [48, 56, 48, 48],
-    defaultStyle: { font: 'Roboto', fontSize: 10, lineHeight: 1.2, color: '#24343c' },
+    defaultStyle: { font: 'Roboto', fontSize: 10, lineHeight: 1.2, color: '#1b1b1b' },
     footer: (page, pages) => ({
       columns: [
         meta.key + ' · v' + meta.version,

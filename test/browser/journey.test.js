@@ -50,6 +50,15 @@ test(
       await go('Case document');
     };
     await page.getByRole('heading', { name: 'Set up appraise.ai' }).waitFor();
+    const brand = page.locator('header .wordmark img');
+    assert.equal(await brand.count(), 1, 'The workspace header displays the app icon');
+    await brand.evaluate((img) => img.decode());
+    const primary = page.locator('button.primary').first();
+    assert.equal(
+      await primary.evaluate((el) => getComputedStyle(el).backgroundColor),
+      'rgb(232, 108, 61)',
+    );
+    assert.equal(await primary.evaluate((el) => getComputedStyle(el).color), 'rgb(27, 27, 27)');
     await page.getByRole('button', { name: /7.*Test and activate/i }).click();
     await go('Test and activate');
     await page.getByRole('heading', { name: 'Valuation workspace' }).waitFor();
