@@ -56,9 +56,9 @@ test(
     const primary = page.locator('button.primary').first();
     assert.equal(
       await primary.evaluate((el) => getComputedStyle(el).backgroundColor),
-      'rgb(13, 148, 136)',
+      'rgb(14, 131, 121)',
     );
-    assert.equal(await primary.evaluate((el) => getComputedStyle(el).color), 'rgb(22, 24, 29)');
+    assert.equal(await primary.evaluate((el) => getComputedStyle(el).color), 'rgb(255, 255, 255)');
     await page.getByRole('button', { name: /7.*Test and activate/i }).click();
     await go('Test and activate');
     await page.getByRole('heading', { name: 'Valuation workspace' }).waitFor();

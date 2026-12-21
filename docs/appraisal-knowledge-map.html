@@ -3,7 +3,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark"><link rel="icon" type="image/svg+xml" id="appraise-favicon"><title>Appraisal knowledge map · appraise.ai</title>
 <style>:root{
-  color-scheme:light dark;--primary:#0d9488;--on-primary:#16181d;--strong-rule:light-dark(#79848b,#87919a);
+  color-scheme:light dark;--primary:#0d9488;--on-primary:#16181d;--brand-action:#0e8379;--on-action:#fff;--brand-hover:#0f766e;--strong-rule:light-dark(#79848b,#87919a);
   --paper:light-dark(#f7f8f9,#16181d);--card:light-dark(#fff,#20252b);--ink:light-dark(#20252b,#f4f5f7);--muted:light-dark(#505863,#b3bac5);--rule:light-dark(#dcdfe4,#454c55);
   --brand:light-dark(#0f766e,#2dd4bf);--brand-bg:light-dark(#f0fdfa,#193833);--violet:light-dark(#594a76,#d3c3e9);--violet-bg:light-dark(#eee9f5,#322d3d);
   --amber:light-dark(#78521f,#e9cc98);--amber-bg:light-dark(#faf0df,#393124);--neutral-bg:light-dark(#f1f2f4,#2c333a);--link:light-dark(#0f766e,#2dd4bf);
@@ -88,7 +88,8 @@ button,select{font:inherit;color:var(--ink)}
 .filter-bar>span,.chooser label,.picker label{font-size:13px;font-weight:650}
 .filters{display:flex;gap:5px;flex-wrap:wrap}
 .filters button{border:1px solid var(--rule);border-radius:5px;background:var(--card);font-size:12px;font-weight:600;padding:7px 11px;cursor:pointer}
-.filters button[aria-pressed="true"]{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+.filters button[aria-pressed="true"]{background:var(--brand-action);color:var(--on-action);border-color:var(--brand-action)}
+.filters button[aria-pressed="true"]:hover{background:var(--brand-hover);border-color:var(--brand-hover)}
 .filter-bar output{font:11px/1.4 var(--mono);color:var(--muted);margin-left:auto}
 table{border-collapse:collapse}
 .control-table{width:100%;margin-top:12px;text-align:left}

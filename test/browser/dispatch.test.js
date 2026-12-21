@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { startPreview } from '../../scripts/dev.mjs';
 
@@ -29,6 +30,33 @@ async function preview(t, seed = false, options) {
     await page.locator('.content[aria-busy="false"]').waitFor();
   };
   return { page, url, go };
+}
+
+async function checkPrimaryButton(page, name) {
+  const button = page.getByRole('button', { name, exact: true });
+  const colors = (el) => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor];
+  const white = 'rgb(255, 255, 255)';
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    await page.mouse.move(0, 0);
+    assert.deepEqual(
+      await button.evaluate(colors),
+      [white, 'rgb(14, 131, 121)'],
+      name + ' at rest in ' + colorScheme,
+    );
+    if (process.env.APPRAISE_QA_DIR) {
+      const filename = name.toLowerCase().replaceAll(' ', '-') + '-' + colorScheme + '.png';
+      await button.screenshot({ path: path.join(process.env.APPRAISE_QA_DIR, filename) });
+    }
+    await button.hover();
+    assert.deepEqual(
+      await button.evaluate(colors),
+      [white, 'rgb(15, 118, 110)'],
+      name + ' on hover in ' + colorScheme,
+    );
+  }
+  await page.mouse.move(0, 0);
+  await page.emulateMedia({ colorScheme: null });
 }
 
 test(
@@ -174,6 +202,7 @@ test(
     assert.equal(await page.getByRole('button', { name: 'Assign inspection' }).isDisabled(), true);
     await go('Refresh recommendation');
     await page.getByText(/lowest visible workload/).waitFor();
+    await checkPrimaryButton(page, 'Assign inspection');
     await go('Assign inspection');
     await go('Activity');
     await page.getByText(/Dispatch recommendation accepted/).waitFor();
@@ -265,6 +294,7 @@ test(
     await page.getByLabel('Override field executive').selectOption('field');
     await go('Override field assignment');
     await page.getByText(/Assigned field executive: Priya/).waitFor();
+    await checkPrimaryButton(page, 'Open field assignment');
     await go('Open field assignment');
     await go('Accept and start inspection');
     await openAs('office');

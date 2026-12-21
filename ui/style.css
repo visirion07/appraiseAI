@@ -36,7 +36,7 @@ button {
   cursor: pointer;
   font-weight: 560;
 }
-button:hover {
+button:where(:enabled):hover {
   background: var(--brand-wash);
 }
 button:disabled {
@@ -53,18 +53,13 @@ summary:focus-visible {
   outline-offset: 2px;
 }
 .primary {
-  color: var(--on-primary);
-  background: var(--brand-primary);
-  border-color: var(--brand-primary);
-}
-.create-valuation {
-  --brand-primary: #0e8379;
-  --on-primary: #fff;
+  color: var(--on-action);
+  background: var(--brand-action);
+  border-color: var(--brand-action);
 }
 .primary:hover:not(:disabled) {
-  color: var(--on-hover);
   background: var(--brand-hover);
-  border-color: light-dark(var(--brand-hover), var(--brand-primary));
+  border-color: light-dark(var(--brand-hover), var(--brand-action));
 }
 .link {
   min-height: 26px;
@@ -234,8 +229,8 @@ small {
   font-weight: 700;
 }
 .steps button[aria-current] span {
-  background: var(--brand-primary);
-  color: var(--on-primary);
+  background: var(--brand-action);
+  color: var(--on-action);
 }
 .grid {
   display: grid;

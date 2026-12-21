@@ -281,7 +281,7 @@ function App() {
               title="Valuation workspace"
               action={
                 ws.roles.office && (
-                  <Button kind="primary create-valuation" onClick={() => run(() => nav('Intake'))}>
+                  <Button kind="primary" onClick={() => run(() => nav('Intake'))}>
                     Create valuation
                   </Button>
                 )
