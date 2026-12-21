@@ -96,12 +96,24 @@ test('the supplied mark is retained in all PNGs and Jira controls stay legible i
     );
     await page.mouse.move(0, 0);
     const normal = await primary.evaluate(colors);
-    assert.equal(normal[1], 'rgb(13, 148, 136)');
+    const white = 'rgb(255, 255, 255)';
+    assert.equal(normal[0], white);
     assert.ok(contrast(...normal) >= 4.5);
+    await page.keyboard.press('Tab');
+    await primary.focus();
+    assert.ok(await primary.evaluate((el) => el.matches(':focus-visible')));
+    assert.deepEqual(await primary.evaluate(colors), normal);
     await primary.hover();
     const hover = await primary.evaluate(colors);
-    assert.equal(hover[1], 'rgb(15, 118, 110)');
+    assert.deepEqual(hover, [white, 'rgb(15, 118, 110)']);
+    assert.notEqual(normal[1], hover[1]);
     assert.ok(contrast(...hover) >= 4.5);
+    await page.mouse.down();
+    assert.ok(await primary.evaluate((el) => el.matches(':active')));
+    assert.deepEqual(await primary.evaluate(colors), hover);
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+    assert.deepEqual(await primary.evaluate(colors), normal);
     const active = await page
       .locator('.tabs [aria-current]')
       .first()
