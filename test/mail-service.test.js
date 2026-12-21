@@ -66,7 +66,7 @@ async function setup(body = structured, overrides = {}, beforePoll) {
     mailboxId: 'test@example.invalid',
     folder: 'ready-for-processing',
     connectionId: 'session-1',
-    ownerId: 'office',
+    ownerId: configAtIntake.locations ? null : 'office',
     connectedAt: at - 60000,
     config: configAtIntake,
     isActive: async () => true,
@@ -101,6 +101,53 @@ async function setup(body = structured, overrides = {}, beforePoll) {
   });
   return { site, service, row, captured };
 }
+
+test('shared mailbox intake stays unassigned until Rovo routes the emailed PIN and the verifier dispatches locally', async () => {
+  const locations = [
+    {
+      id: 'west',
+      name: 'West',
+      areas: ['030001'],
+      coordinates: '',
+      employees: [{ accountId: 'office', role: 'both', areas: ['030001'] }],
+    },
+    {
+      id: 'east',
+      name: 'East',
+      areas: ['040002'],
+      coordinates: '',
+      employees: [
+        { accountId: 'colleague', role: 'office', areas: [] },
+        { accountId: 'field', role: 'field', areas: ['040002'] },
+      ],
+    },
+  ];
+  const { row, captured, service, site } = await setup(structured + '\nPIN code: 040002', {
+    locations,
+  });
+  assert.equal(captured.ownerId, null);
+  assert.equal(row.assignee, null);
+  const scope = { issueId: row.id };
+  const before = await service('office').detail(ctx('office'), scope);
+  assert.equal(before.record.data.intake.postalCode, '040002');
+  assert.equal(before.mail.officeOwner, null);
+  assert.equal(before.record.data.casePreparation.state, 'waiting');
+  await service('office').receiveAgentReport(ctx('office'), {
+    ...scope,
+    response:
+      row.key + '/case-v1\n' + JSON.stringify({ instructions: 'Check the site.', questions: [] }),
+  });
+  assert.equal(row.assignee, 'colleague');
+  const ready = await site.store.read('case:20:' + row.id);
+  assert.equal(ready.data.routing.officeId, 'east');
+  await service('colleague').change(ctx('colleague'), {
+    ...scope,
+    revision: ready.revision,
+    command: 'assign',
+    args: { confirm: true },
+  });
+  assert.equal(row.assignee, 'field');
+});
 
 test('a new email with the manual valuation’s engagement reference links that original ticket without another case', async () => {
   let manual;

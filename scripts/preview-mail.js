@@ -186,7 +186,7 @@ function previewJira(site) {
   };
 }
 
-export function makePreviewMailbox(site, demo, draftCase) {
+export function makePreviewMailbox(site, demo, draftCase, ownerId = '') {
   const start = Date.now();
   const messages = demo ? demoMessages(start) : [];
   let connected = demo;
@@ -199,7 +199,7 @@ export function makePreviewMailbox(site, demo, draftCase) {
     queue: { readyId: READY_LABEL, processingId: PROCESSING_LABEL },
     mailboxAddress: connected ? 'demo@example.org' : '',
     mailboxId: connected ? 'demo@example.org' : '',
-    ownerId: connected ? 'office' : '',
+    ownerId: connected ? ownerId : '',
     connectionId: connected ? 'fictional-connection' : '',
     connectedAt: connected ? new Date(start - 3000).toISOString() : '',
   });
@@ -221,7 +221,7 @@ export function makePreviewMailbox(site, demo, draftCase) {
       connected &&
       project === projectId &&
       generation === 'fictional-connection' &&
-      owner === 'office',
+      owner === ownerId,
     access: () => (connected ? route() : null),
     disconnect: () => {
       connected = false;

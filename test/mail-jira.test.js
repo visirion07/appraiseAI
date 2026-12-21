@@ -60,6 +60,16 @@ test('the Jira gateway creates an assigned office valuation with an atomic recei
   ]);
 });
 
+test('a shared-mailbox issue explicitly begins unassigned even when Jira has a project default', async () => {
+  const api = fixture((_url, opts) => {
+    const { fields, properties } = JSON.parse(opts.body);
+    assert.equal(fields.assignee, null);
+    assert.equal(properties[0].value.reference, marker);
+    return response({ id: issueId, key }, 201);
+  });
+  await api.createIssue({ projectId, workType: '10', ownerId: null, marker, message: { subject: 'New request' }, intake: {} });
+});
+
 test('receipt reconciliation checks project and issue property, and rejects ambiguous positive matches', async () => {
   const copy = structuredClone(issue);
   delete copy.properties;

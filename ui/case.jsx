@@ -9,6 +9,8 @@ import { Report } from './report.jsx';
 import { FormatAnswers, HandoffTable } from './field-handoff.jsx';
 import { handoffTables } from '../src/field-handoff.js';
 import { Assignment } from './assignment.jsx';
+import { RoutedAssignment } from './routed-assignment.jsx';
+import { beforeAcceptance } from '../src/office-routing.js';
 function JiraSyncNotice({ detail, ws, change }) {
   const pending = detail.record.data.pending;
   if (!pending && !detail.drift) return null;
@@ -37,7 +39,7 @@ function JiraSyncNotice({ detail, ws, change }) {
           {pending?.error && <p>{pending.error}</p>}
         </>
       )}
-      {pending || ws.roles.office ? (
+      {pending || ws.roles.office || beforeAcceptance(detail.record.data) ? (
         <Button kind={detail.canUseJiraAssignee ? 'link' : ''} onClick={() => change('sync')}>
           {pending ? 'Retry Jira update' : restoreLabel}
         </Button>
@@ -252,7 +254,11 @@ export function CaseView({ ws, detail, run, reload, back }) {
             )}
             {c.status !== 'Closed' && <Exceptions change={change} />}
           </section>
-          {c.status === 'New request' && ws.roles.office && (
+          {c.routing && ['New request', 'Assigned'].includes(c.status) && (
+            <RoutedAssignment key={detail.record.revision} ws={ws} detail={detail} change={change}
+              openDocument={() => setTab('Case document')} />
+          )}
+          {!c.routing && c.status === 'New request' && ws.roles.office && (
             <Assignment ws={ws} detail={detail} run={run} change={change} />
           )}
           {c.status === 'Assigned' && (

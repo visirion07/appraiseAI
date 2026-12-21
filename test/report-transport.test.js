@@ -169,7 +169,7 @@ test('part staging checks officer assignment, actual Jira stage, accepted inspec
   const scope = { issueId: row.id };
   const actor = (accountId) => ({ accountId, projectId: '20', issueId: row.id });
   const service = (accountId) => makeService(site.api(accountId), site.store);
-  await service('admin').configure(actor('admin'), { revision: 0, config });
+  await site.store.write('config:20', 0, config);
   await service('office').enroll(actor('office'), { ...scope, intake });
   const key = 'case:20:' + row.id,
     initial = await site.store.read(key);

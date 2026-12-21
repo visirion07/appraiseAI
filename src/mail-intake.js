@@ -37,6 +37,8 @@ for (const key of [
   'effectiveDate',
   'notes',
   'territory',
+  'postalCode',
+  'coordinates',
 ]) {
   labels.set(INTAKE[key].toLowerCase(), key);
   labels.set(key.toLowerCase(), key);
@@ -46,6 +48,14 @@ for (const [name, key] of Object.entries({
   'requester name': 'bank',
   'applicant name': 'applicant',
   'property id': 'propertyId',
+  'pin': 'postalCode',
+  'pin code': 'postalCode',
+  'pincode': 'postalCode',
+  'zip': 'postalCode',
+  'zip code': 'postalCode',
+  'postal code': 'postalCode',
+  'area': 'territory',
+  'property coordinates': 'coordinates',
   address: 'address',
   'loan purpose': 'purpose',
 }))
@@ -1073,7 +1083,7 @@ export function makeMailIntake({ store, jira, enroll, identity, now = () => new 
     if (files.more || files.waiting) return files;
     const reasons = [...threadReceipt.data.reasons];
     if (files.incomplete) reasons.push('Review the original attachments marked unavailable.');
-    if (!options.config.offices.includes(threadReceipt.data.officeOwner))
+    if (!options.config.locations && !options.config.offices.includes(threadReceipt.data.officeOwner))
       reasons.push('Choose an active office owner.');
     if (!reasons.length) {
       await assertActive(options);

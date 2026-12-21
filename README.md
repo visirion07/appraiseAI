@@ -4,8 +4,8 @@ The Jira work item holds one property inspection, one accepted case document and
 
 | Jira stage | What the team does |
 | --- | --- |
-| New request | The office enters the engagement, or an office user tags the completed email instruction and Forge routes it to the designated office user. The office completes missing particulars. Enrollment pins the applicable formats and Rovo prepares the visit brief. |
-| Assigned | The office dispatches the brief. The assigned executive accepts the inspection or returns it with a reason. |
+| New request | The firm enters a request or tags an instruction in its shared mailbox. Rovo drafts the brief, then Jira assigns it to an in-office or dual-role employee at the office matched to the property. |
+| Assigned | The verifier confirms the brief and clicks **Verify and assign**. Jira assigns a field executive at that office who covers the property. Firm members can override until the executive accepts the visit. |
 | Data collection | The executive records the visit, measurements and source register. **Check data** runs deterministic checks. A pass enables **Submit** for that revision. |
 | Report review | A successful submission locks one accepted inspection. Rovo prepares the working report. The reviewing officer edits it and selects **Submit report**. |
 | Submitted | The office can retrieve the filed PDF and record delivery. |
@@ -103,7 +103,7 @@ Use fictional data on the development site. Record the IDs of the two readable C
 
 - **Firm SOP** can contain inspection instructions in ordinary paragraphs. For the demo, instruct the executive to verify identity, boundaries, access and the measurement basis.
 - **Requester guideline** can add evidence categories with one directive per paragraph. For example, `Required photo [Independent house, Apartment]: Living room` and `Required photo [Independent house, Apartment]: Bedroom` apply to the named property types. `Required photo: Approach road` applies to every property covered by the profile. Set the requester profile to **Meridian Bank**. The panel links findings to the applicable page and its version.
-- **Historical valuation** can point to a previous appraise.ai case with an accepted inspection, or to an accessible Jira issue containing the following lines in its description. Enter its actual Jira key in the new request or as the configured default.
+- **Historical valuation** is an optional link on an individual request. Enter the key of a previous appraise.ai case with an accepted inspection, or an accessible Jira issue containing the following lines in its description. The project Knowledge Brain shows the firm's registered guidance, formats and the AppraiseAI skills.
 
 ```text
 Property ID: Jaipur / Plot 42
@@ -118,7 +118,7 @@ The comparison checks the property identifier, area type, unit and measurement m
 ## Run the cloud acceptance case
 
 1. Use **Create valuation → Use fictional request**, confirm the requester and historical issue, and create the real Jira work item. An existing work item of the configured type can also be enrolled from its **Appraisal case** panel.
-2. Wait for Rovo’s case brief. Confirm the firm’s visit questions, check a configured field executive’s Teamwork Graph workload and assign the inspection. The graph call reads up to 25 work items visible to the caller and indicates whether more exist. [Teamwork Graph curated queries](https://developer.atlassian.com/platform/teamwork-graph/curated-queries/)
+2. Wait for Rovo’s case brief. Open the case as the assigned office verifier, read the visit instructions, check **I verified the case document** and click **Verify and assign**. The Jira ticket moves to a field executive at that office who covers the property.
 3. As the field executive, accept the visit, record **1,450 sq ft** on the **Physical measurement** basis and upload the photographs. Leave **Living room** and **Bedroom** missing and choose **Check data**. Both missing originals appear in the case document and the draft remains editable. The app accepts original files through the Jira browser bridge or lets the executive classify attachments already on the issue. [Jira bridge](https://developer.atlassian.com/platform/forge/apis-reference/ui-api-bridge/requestJira/)
 4. Add the two missing photos, record the floor measurements and explain the extension. Answer any mandatory firm-format questions and choose **Check data** again. A pass makes **Submit** available for that exact draft. An edit to a field, caption or exhibit requires another check. Submission checks current source revisions and evidence, locks one case document and returns the case to the office. **Ask Valuation Context Agent** is available in the case document on a Rovo-enabled site. Existing cases with open correction subtasks finish their review there. [Rovo bridge](https://developer.atlassian.com/platform/forge/apis-reference/ui-api-bridge/rovo/)
 5. Open the case as its officer. **Report** opens the full working document linked to the accepted inspection. Edit a heading, format a paragraph and change a table cell. Choose **Save draft**, reopen the report, and confirm the changes persisted. Complete the four officer checks and select **Submit report**. Retrieve the filed PDF and confirm it contains the same amended heading, text and table value.
@@ -132,11 +132,11 @@ The VAL development site runs the tagged mailbox workflow in **4.1.0**. The work
 
 A person in the office decides when an instruction is ready. They select an email or conversation in Gmail and apply **ready-for-processing**. In Microsoft 365 they apply the category with the same name. Forge checks tagged mail every five minutes. A label applied today can bring in a conversation received earlier.
 
-1. In **Configuration → Team permissions**, add the recipient to **Office intake** and select **Test and activate**. In **Valuation workspace → Mailbox**, choose the provider and office assignee.
+1. In **Configuration → Team permissions**, register the firm's locations and employees and select **Test and activate**. In **Valuation workspace → Mailbox**, choose the provider for the firm's shared mailbox. Projects still using the earlier flat roster select an office recipient here.
 2. Select **Connect mailbox** and authorize the office mailbox with its provider. A connection from the previous read-only workflow needs fresh consent to add **processing**. Gmail finds or creates both labels. In Outlook, create the **ready-for-processing** and **processing** categories in the mailbox if they are missing.
 3. In the mailbox, mark a completed instruction **ready-for-processing**. In Gmail, applying a label to a conversation marks the messages currently in that conversation. To include a later reply, apply the label to the reply. [Google's guide to thread labels](https://developers.google.com/workspace/gmail/api/guides/labels)
 4. Wait for the five-minute poll or select **Poll now**. The app groups tagged messages from one conversation, collects their particulars and supported originals and checks existing valuations. After Jira records a new intake or confirms an existing match, the app adds **processing** to the exact messages it handled and preserves the **ready-for-processing** tag.
-5. Open **Summary** to see the office-owned ticket. A complete, unique request enters the regular Rovo case-brief workflow. Missing or conflicting particulars go to **Office triage**. A later tagged reply is recorded on the same ticket with its originals. A possible duplicate stays ready for office review.
+5. Open **Summary** to see the intake ticket. A complete, unique request enters the Rovo case-brief workflow. Missing or conflicting particulars go to **Office triage**. A later tagged reply is recorded on the same ticket with its originals. A possible duplicate stays ready for office review.
 
 On first connection, Gmail checks ready mail received during the previous five minutes and picks up ready-label changes from activation onward. Subsequent runs use Gmail's saved change history. If that history expires, the app checks the outstanding ready-labelled queue so pending work can be recovered. Microsoft checks ready categories changed within each polling window. The saved position catches up after a missed run. A failed write resumes from the saved Jira or provider receipt. [Gmail synchronization](https://developers.google.com/workspace/gmail/api/guides/sync)
 
@@ -167,11 +167,21 @@ Property ID: Example / Plot 42
 Property type: Independent house
 Purpose: Mortgage valuation
 Inspection territory: Jaipur West
+PIN code: 302021
 ```
 
 Automated enrollment requires a requester, applicant, property address, property identifier, enabled property type and purpose. A requester reference helps distinguish two instructions for the same property. Original files above 10 MiB or unsupported file types go to office review.
 
-## Configure assisted dispatch
+## Configure office assignment
+
+In **Configuration → Team permissions**, add one office per location. Find each employee by their Jira name, add them to their office, and select **In office**, **Field executive** or **Both**. Enter field coverage as PIN/ZIP codes or locality names. Use office coordinates for distance routing and office PINs or areas for requests with an address only. An existing firm can select **Set up office locations** to migrate its roster. Cases already opened keep their original assignment workflow.
+
+1. All locations use the same project mailbox. Jira must allow unassigned issues so the ticket can wait for Rovo to finish the case document.
+2. When the property and all offices have coordinates, the app selects the office closest by straight-line distance. Otherwise it matches the supplied PIN/ZIP, territory or address against office and employee coverage. A missing or tied match leaves the case in **New request** for manual office selection.
+3. One in-office or dual-role employee at the selected office is picked at random to verify the document. On **Verify and assign**, the app randomly selects a field or dual-role employee at that office who covers the property. If nobody covers it, the verifier sees a request for manual assignment.
+4. A firm member with Jira edit access can override the field assignment until the assigned executive selects **Accept and start inspection**. The override can select a field or dual-role employee at another office. A declined visit returns to office verification.
+
+### Projects using the earlier roster
 
 In **Configuration → Team permissions**, open **Field territories and shifts**. Set the firm's time zone and each field executive's territories, working days and local hours. **Test and activate** saves the roster. Enter **Inspection territory** on the valuation or at dispatch. The app checks matching executives who are currently on shift and compares their visible Teamwork Graph workloads. The recommendation explains the selection and identifies incomplete or unavailable workloads. The office can choose another configured executive. Jira rechecks a recommended selection when the office assigns it. A decline returns the ticket to the office, and the third decline flags the case for intervention.
 

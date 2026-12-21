@@ -4,6 +4,7 @@ import { sendReportChange } from './report-transfer.js';
 import { CreateIssueModal } from '@forge/jira-bridge';
 export const preview = null;
 export const exampleSetup = null;
+export const exampleLocations = [];
 export const refreshIssueView = () => view.refresh();
 export async function call(name, payload = {}) {
   const result = await sendReportChange(invoke, name, payload);

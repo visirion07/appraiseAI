@@ -122,14 +122,14 @@ test(
     await gmailAccess.waitFor();
     assert.equal(await button('Connect mailbox').isDisabled(), true);
     await page.getByLabel('Mailbox provider').selectOption('microsoft');
-    await page.getByLabel('Office assignee').selectOption('office');
+    assert.equal(await page.getByLabel('Office assignee').count(), 0);
     assert.ok(await page.getByText(/Every five minutes/).isVisible());
     await button('Connect mailbox').click();
     await page.getByText('Waiting for mailbox consent.', { exact: true }).waitFor();
     assert.deepEqual(requests.find((r) => r.method === 'mailboxConnect').args, {
       provider: 'microsoft',
       workflow: 'office-tagged-threads',
-      ownerId: 'office',
+      ownerId: '',
     });
     assert.equal(await page.evaluate(() => window.testConsent), consent);
 
@@ -164,7 +164,6 @@ test(
     state.ready.google = true;
     await button('Refresh mailbox status').click();
     await page.getByLabel('Mailbox provider').selectOption('google');
-    await page.getByLabel('Office assignee').selectOption('office');
     await gmailAccess.waitFor();
     assert.equal(await page.getByLabel('Recipient address').count(), 0);
     await button('Connect mailbox').click();
@@ -172,7 +171,7 @@ test(
     assert.deepEqual(requests.filter((r) => r.method === 'mailboxConnect').at(-1).args, {
       provider: 'google',
       workflow: 'office-tagged-threads',
-      ownerId: 'office',
+      ownerId: '',
     });
     Object.assign(state, { pending: false, connected: true });
     await button('Refresh mailbox status').click();
@@ -291,7 +290,7 @@ test(
     const triage = fresh.find((r) => r.phase === 'Office triage');
     assert.ok(enrolled && triage && enrolled.id !== triage.id, JSON.stringify(fresh));
     assert.equal(status.progress.lastDecision.issueKey, enrolled.key);
-    assert.equal(triage.assignee, 'office');
+    assert.equal(triage.assignee, null);
     const received = await rpc('detail', { issueId: enrolled.id });
     assert.equal(received.mail.state, 'enrolled');
     assert.deepEqual(received.mail.messageIds, ['fictional-mail-1', 'fictional-mail-1-reply']);
@@ -299,6 +298,7 @@ test(
     assert.equal(received.record.data.intake.source, 'Email');
     assert.equal(received.record.data.casePreparation.state, 'ready');
     assert.equal(received.record.data.officeOwner, 'office');
+    assert.equal(received.record.data.routing.officeId, 'jaipur');
     assert.equal(received.mail.attachments.length, 1);
     const original = received.mail.attachments[0];
     assert.equal(original.originalName, 'sample-instruction.txt');

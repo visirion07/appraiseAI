@@ -50,7 +50,9 @@ test('a Jira reassignment can be confirmed and the inspection started directly f
     headers: admin,
     data: {
       revision: ws.configRevision,
-      config: { ...ws.config, fieldTeam: ['field', 'office'] },
+      config: { ...ws.config, locations: ws.config.locations.map((o) => ({
+        ...o, employees: o.employees.map((p) => p.accountId === 'office' ? { ...p, role: 'both', areas: ['302099'] } : p),
+      })) },
     },
   });
   assert.equal(configured.status(), 200);
@@ -61,7 +63,8 @@ test('a Jira reassignment can be confirmed and the inspection started directly f
   const enrolling = page.waitForRequest((r) => r.url().endsWith('/rpc/enroll'));
   await go('Create Jira work item');
   const { issueId } = (await enrolling).postDataJSON();
-  await go('Assign inspection');
+  await page.getByLabel('I verified the case document').check();
+  await go('Verify and assign');
   await go('Case document');
   await go('2 Visit verification');
   const present = page.getByLabel('Person present / relationship');
@@ -195,7 +198,8 @@ test(
       '2026-12-11',
       'Intake sends the selected effective date',
     );
-    await go('Assign inspection');
+    await page.getByLabel('I verified the case document').check();
+    await go('Verify and assign');
     const scope = '/?issue=' + payload.issueId;
     await page.goto(url + scope + '&as=field');
     await go('Case document');

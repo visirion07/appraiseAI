@@ -87,7 +87,8 @@ export function makeMailJira(client = api.asApp()) {
   }
   async function createIssue({ projectId, workType, ownerId, marker, message, intake }) {
     validateRoute(projectId, marker);
-    requireThat(numeric(workType) && ownerId, 'Choose a valuation work type and office owner.');
+    requireThat(numeric(workType) && (ownerId === null || (typeof ownerId === 'string' && ownerId)),
+      'Choose a valuation work type and a valid intake assignment.');
     const summary = (
       intake.address ||
       message.subject ||
@@ -114,7 +115,7 @@ export function makeMailJira(client = api.asApp()) {
         fields: {
           project: { id: projectId },
           issuetype: { id: workType },
-          assignee: { accountId: ownerId },
+          assignee: ownerId ? { accountId: ownerId } : null,
           summary,
           labels: ['appraise-ai', marker],
           description: {

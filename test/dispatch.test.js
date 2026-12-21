@@ -177,10 +177,9 @@ test('office recommendations use the saved roster and current workload; a stale 
     api.workload = async (id) => visibleWork(loads[id]);
     return makeService(api, site.store, () => monday);
   };
-  const admin = service('admin'),
-    office = service('office');
+  const office = service('office');
   const saved = firm([profile('field'), profile('other')]);
-  await admin.configure(ctx('admin'), { revision: 0, config: saved });
+  await site.store.write('config:20', 0, saved);
   const row = site.createIssue('Field request'),
     scope = { issueId: row.id };
   await office.enroll(ctx('office'), { ...scope, intake: { ...intake, territory: 'Jaipur West' } });

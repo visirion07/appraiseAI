@@ -48,8 +48,9 @@ export function fixture() {
     async file(k) {
       return files.get(k);
     },
-    async write(k, v, data, artifact) {
-      if ((records.get(k)?.revision || 0) !== v)
+    async write(k, v, data, artifact, _consumedInbox, checks = []) {
+      if ((records.get(k)?.revision || 0) !== v ||
+          checks.some((check) => (records.get(check.key)?.revision || 0) !== check.expected))
         throw Error('Another update arrived. Refresh before saving.');
       records.set(k, { revision: v + 1, data: structuredClone(data) });
       if (artifact) files.set(artifact.key, artifact.base64);

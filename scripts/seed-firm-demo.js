@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { STAGES } from '../src/model.js';
 import { makeService } from '../src/service.js';
 import { sampleIntake } from '../ui/example-request.js';
-import { exampleInspection, exampleSetup } from './example.js';
+import { exampleInspection, exampleSetup, exampleLocations } from './example.js';
 import formats from './fixtures/juniper/formats.json' with { type: 'json' };
 
 const originals = new URL('./fixtures/juniper/', import.meta.url);
@@ -32,6 +32,7 @@ export async function seedFirmDemo(site) {
     revision: 0,
     config: {
       ...exampleSetup,
+      locations: exampleLocations,
       firm: 'Juniper Demo Valuations',
       bank,
       unit: 'sq ft',
@@ -47,6 +48,7 @@ export async function seedFirmDemo(site) {
   });
   const intake = {
     ...sampleIntake,
+    historyKey: 'VAL-19',
     bank,
     branch,
     reference: 'JUNIPER-DEMO-007',
@@ -93,7 +95,7 @@ export async function seedFirmDemo(site) {
     ],
   });
   await command('office', 'assign', {
-    accountId: 'field',
+    confirm: true,
     notes: 'Verify the terrace and the first-floor extension.',
   });
   await command('field', 'start');

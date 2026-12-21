@@ -3,12 +3,18 @@ export const exampleSetup = {
   bank: 'Meridian Bank',
   sopPage: '901',
   bankPage: '902',
-  historyKey: 'VAL-19',
   fieldTeam: ['field'],
   offices: ['office'],
   reviewers: ['office'],
   approvers: ['signer'],
 };
+export const exampleLocations = [{
+  id: 'jaipur', name: 'Jaipur', areas: ['Jaipur'], coordinates: '26.91, 75.79',
+  employees: [
+    { accountId: 'office', role: 'office', areas: [] },
+    { accountId: 'field', role: 'field', areas: ['Jaipur', '302021'] },
+  ],
+}];
 export function exampleInspection(c, full) {
   return {
     access: 'Full access',

@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { call, exampleSetup, openPath } from 'appraise-host';
+import { call, exampleSetup, exampleLocations, openPath } from 'appraise-host';
 import { PROPERTY_TYPES, STAGES, CURRENT_STAGES, UNITS } from '../src/model.js';
 import { Input, Button, Head, Steps, Notice, personLabel, personLabels } from './shared.jsx';
 import { FormatSettings } from './format-settings.jsx';
 import { DispatchSettings } from './dispatch-settings.jsx';
+import { OfficeSettings, newOffice } from './office-settings.jsx';
 const steps = [
   'Firm details',
   'Jira project',
@@ -47,7 +48,7 @@ export function Setup({ ws, run, finish }) {
         types: ['Independent house', 'Apartment'],
         sopPage: '',
         bankPage: '',
-        historyKey: '',
+        locations: exampleLocations,
         offices: [],
         fieldTeam: [],
         reviewers: [],
@@ -199,11 +200,6 @@ export function Setup({ ws, run, finish }) {
                 value={draft.bankPage}
                 onChange={(v) => set('bankPage', v)}
               />
-              <Input
-                label="Default historical Jira issue"
-                value={draft.historyKey}
-                onChange={(v) => set('historyKey', v)}
-              />
             </div>
             <FormatSettings formats={draft.formats} onChange={v=>set('formats',v)} propertyTypes={PROPERTY_TYPES}/>
           </>
@@ -245,8 +241,14 @@ export function Setup({ ws, run, finish }) {
                 onChange={setChoice}
               />
             )}
+            {draft.locations ? (
+              <OfficeSettings locations={draft.locations} selected={choice} names={knownNames}
+                onChange={(v) => set('locations', v)} />
+            ) : (
+              <Button onClick={() => set('locations', [newOffice(draft)])}>Set up office locations</Button>
+            )}
             <div className="grid">
-              {Object.entries(roles).map(([key, label]) => (
+              {Object.entries(roles).filter(([key]) => !draft.locations || key === 'reviewers').map(([key, label]) => (
                 <div className="rolebox" key={key}>
                   <h3>{label}</h3>
                   {key === 'offices' && (
@@ -284,12 +286,12 @@ export function Setup({ ws, run, finish }) {
                 </div>
               ))}
             </div>
-            <DispatchSettings
+            {!draft.locations && <DispatchSettings
               value={draft.dispatch}
               fieldTeam={draft.fieldTeam}
               names={knownNames}
               onChange={(v) => set('dispatch', v)}
-            />
+            />}
           </>
         )}
         {step === 6 && (
@@ -301,10 +303,11 @@ export function Setup({ ws, run, finish }) {
               </dd>
               <dt>Inspection templates</dt>
               <dd>{draft.types.join(', ')}</dd>
+              {draft.locations && <><dt>Office locations</dt><dd>{draft.locations.length}</dd></>}
               <dt>Field executives</dt>
-              <dd>{draft.fieldTeam.length}</dd>
+              <dd>{draft.locations ? draft.locations.flatMap((o) => o.employees).filter((p) => p.role !== 'office').length : draft.fieldTeam.length}</dd>
               <dt>Knowledge sources</dt>
-              <dd>{[draft.sopPage, draft.bankPage, draft.historyKey].filter(Boolean).length}</dd>
+              <dd>{[draft.sopPage, draft.bankPage].filter(Boolean).length + (draft.formats?.length || 0)}</dd>
             </dl>
             <Notice>
               Activation checks Jira status mappings and reads each configured source as your

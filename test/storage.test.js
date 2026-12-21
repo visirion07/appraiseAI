@@ -27,6 +27,10 @@ function memoryKvs() {
           writes.push({ key, value, conditions: options?.conditions });
           return this;
         },
+        check(key, options) {
+          writes.push({ key, checkOnly: true, conditions: options.conditions });
+          return this;
+        },
         delete(key) {
           writes.push({ key, remove: true });
           return this;
@@ -43,14 +47,37 @@ function memoryKvs() {
                 throw Error('transaction condition failed');
             }
           }
-          for (const { key, value, remove } of writes)
+          for (const { key, value, remove, checkOnly } of writes) {
             if (remove) rows.delete(key);
-            else rows.set(key, structuredClone(value));
+            else if (!checkOnly) rows.set(key, structuredClone(value));
+          }
         },
       };
     },
   };
 }
+test('a case assignment and its Rovo inbox commit together only if the source roster is still current', async () => {
+  const store = makeStore(memoryKvs());
+  const key = 'case:20:100',
+    inbox = key + ':rovo:case-v1',
+    roster = 'config:20';
+  const initial = startCase();
+  await store.write(roster, 0, config);
+  await store.write(key, 0, initial);
+  await store.write(inbox, 0, { response: 'Rovo brief', time: 'now' });
+  await store.write(roster, 1, config);
+  const save = (expected) =>
+    store.write(key, 1, { ...initial, officeOwner: 'new-owner' }, undefined, inbox, [
+      { key: roster, expected, checkOnly: true },
+    ]);
+  await assert.rejects(save(1), /Another update/);
+  assert.equal((await store.read(inbox)).data.response, 'Rovo brief');
+  assert.equal((await store.read(key)).data.officeOwner, initial.officeOwner);
+  await save(2);
+  assert.equal(await store.read(inbox), undefined);
+  assert.equal((await store.read(key)).data.officeOwner, 'new-owner');
+  assert.equal((await store.read(roster)).revision, 2);
+});
 test('case history grows beyond one entity while each immutable inspection and audit event remains readable', async () => {
   const client = memoryKvs(),
     store = makeStore(client),

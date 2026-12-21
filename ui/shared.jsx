@@ -260,7 +260,7 @@ export function SourceList({ sources }) {
         </div>
       )}
       {!sources.pages.length && !sources.history && !sources.formats?.length && (
-        <p className="empty">No external sources configured for this case.</p>
+        <p className="empty">No linked sources.</p>
       )}
       <SkillLibrary />
     </div>

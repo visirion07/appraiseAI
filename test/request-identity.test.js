@@ -211,7 +211,7 @@ test('manual registration and a worker racing the same intake cannot both enroll
   const site = fixture(),
     ctx = (accountId) => ({ projectId: '20', accountId });
   const office = makeService(site.api('office'), site.store);
-  await makeService(site.api('admin'), site.store).configure(ctx('admin'), { revision: 0, config });
+  await site.store.write('config:20', 0, config);
   const issue = site.createIssue(),
     identity = makeRequestIdentity(site.store);
   const [manual, mail] = await Promise.allSettled([

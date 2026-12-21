@@ -6,6 +6,7 @@ import { checkDraft, evaluate, recordChecks, readyForAcceptance } from './checks
 import { canReviewReport, requestReport, updateOfficerReport } from './report.js';
 import { normalizeHandoff } from './field-handoff.js';
 import { caseDocumentPlan } from './knowledge.js';
+import { correctRoute, overrideField, verifyAndDispatch } from './office-routing.js';
 
 const textFields = Object.keys(Object.assign({}, ...Object.values(FIELD_GROUPS)));
 const decisions = [
@@ -137,7 +138,19 @@ export function applyCommand(current, command, p, e) {
   const c = structuredClone(current);
   let event;
   switch (command) {
+    case 'routeOffice':
+      allowed(Object.values(e.roles).some(Boolean));
+      event = correctRoute(c, p, e.config, e.pickIndex);
+      break;
+    case 'overrideField':
+      allowed(Object.values(e.roles).some(Boolean));
+      event = overrideField(c, p.accountId, e);
+      break;
     case 'assign':
+      if (c.routing) {
+        event = verifyAndDispatch(c, p, e);
+        break;
+      }
       allowed(e.roles.office);
       at(c, 'New request');
       requireThat(e.config.fieldTeam.includes(p.accountId), 'Choose a configured field executive.');
@@ -157,6 +170,7 @@ export function applyCommand(current, command, p, e) {
       c.declines++;
       c.escalated = c.declines >= 3;
       c.fieldOwner = null;
+      if (c.routing) c.routing.verified = null;
       c.appointment = '';
       stage(c, 'New request');
       event =

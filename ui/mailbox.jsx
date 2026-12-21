@@ -234,6 +234,7 @@ function PollStatus({ status, projectId, recover }) {
   );
 }
 export function Mailbox({ ws, run, configure }) {
+  const shared = Boolean(ws.config.locations);
   const callbackId = useId();
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -248,7 +249,7 @@ export function Mailbox({ ws, run, configure }) {
       try {
         const [data, users] = await Promise.all([
           call('mailboxStatus'),
-          call('people', { roster: 'offices' }).catch(() => []),
+          shared ? [] : call('people', { roster: 'offices' }).catch(() => []),
         ]);
         if (live) {
           setStatus(data);
@@ -275,14 +276,14 @@ export function Mailbox({ ws, run, configure }) {
     run(async () => {
       const request = await call('mailboxConnect', {
         provider,
-        ownerId,
+        ownerId: shared ? '' : ownerId,
         workflow: TAGGED_WORKFLOW,
       });
       const url = consentLink(provider, request.url);
       setConsent({ url, expiresAt: request.expiresAt });
       const next = await call('mailboxStatus');
       acceptStatus(next);
-      if (!next.pending || next.provider !== provider || next.ownerId !== ownerId) {
+      if (!next.pending || next.provider !== provider || (!shared && next.ownerId !== ownerId)) {
         throw Error('The mailbox settings changed. Refresh the mailbox status before connecting.');
       }
       await openPath(url);
@@ -312,6 +313,7 @@ export function Mailbox({ ws, run, configure }) {
                   : 'Mailbox intake is off.'}
           </p>
           <p>
+            {shared && 'One firm mailbox serves all office locations. '}
             In the office mailbox, tag an email or a conversation <strong>{READY_LABEL}</strong>{' '}
             when the instruction is complete. Every five minutes, the app checks newly tagged mail.
             The tagged messages in one conversation go to the same Jira ticket. A later tagged reply
@@ -341,8 +343,8 @@ export function Mailbox({ ws, run, configure }) {
                 <dd>{READY_LABEL}</dd>
                 <dt>Added after intake</dt>
                 <dd>{PROCESSING_LABEL}</dd>
-                <dt>Office assignee</dt>
-                <dd>{personLabel(names, status.ownerId)}</dd>
+                <dt>{shared ? 'Routing' : 'Office assignee'}</dt>
+                <dd>{shared ? 'Shared intake for all offices' : personLabel(names, status.ownerId)}</dd>
                 {status.connectedAt && (
                   <>
                     <dt>Connected</dt>
@@ -393,7 +395,7 @@ export function Mailbox({ ws, run, configure }) {
                   ]}
                   onChange={setProvider}
                 />
-                <Input
+                {!shared && <Input
                   label="Office assignee"
                   value={ownerId}
                   options={[
@@ -404,7 +406,7 @@ export function Mailbox({ ws, run, configure }) {
                     })),
                   ]}
                   onChange={setOwner}
-                />
+                />}
               </div>
               {provider && <MailAccess provider={provider} />}
               {provider && !status.ready?.[provider] && (
@@ -417,7 +419,7 @@ export function Mailbox({ ws, run, configure }) {
               )}
               <Button
                 kind="primary"
-                disabled={!status.ready?.[provider] || !ws.config.offices.includes(ownerId)}
+                disabled={!status.ready?.[provider] || (!shared && !ws.config.offices.includes(ownerId))}
                 onClick={connect}
               >
                 Connect mailbox

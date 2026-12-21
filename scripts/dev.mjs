@@ -38,12 +38,12 @@ async function draftInPreview(site, issueId) {
   });
 }
 
-export async function startPreview(port = 0, seed = false) {
+export async function startPreview(port = 0, seed = false, { legacyRoster = false } = {}) {
   const folder = await bundle(true),
     site = fixture();
   const issueId =
-    seed === 'firm' ? await seedFirmDemo(site) : seed ? await seedPreview(site) : null;
-  const mailbox = makePreviewMailbox(site, seed === 'mail', draftInPreview);
+    seed === 'firm' ? await seedFirmDemo(site) : seed ? await seedPreview(site, legacyRoster) : null;
+  const mailbox = makePreviewMailbox(site, seed === 'mail', draftInPreview, legacyRoster ? 'office' : '');
   const casePath =
     seed === 'mail'
       ? '/?workspace=1&as=admin'

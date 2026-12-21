@@ -33,8 +33,9 @@ test('the field team sees its case copy while raw formats, agent guidance and re
   const admin = service('admin'),
     office = service('office'),
     field = service('field');
+  await site.store.write('config:20', 0, config);
   await admin.configure(account('admin'), {
-    revision: 0,
+    revision: 1,
     config: {
       ...config,
       sopPage: '70',

@@ -27,8 +27,9 @@ async function setup({ prepare = true, formats = [] } = {}) {
   const site = fixture(),
     api = site.api('office'),
     svc = makeService(api, site.store);
+  await site.store.write('config:20', 0, config);
   await makeService(site.api('admin'), site.store).configure(ctx('admin'), {
-    revision: 0,
+    revision: 1,
     config: { ...config, formats },
   });
   const row = site.createIssue('Test');
@@ -130,8 +131,9 @@ test('a firm’s published case and report formats govern intake, field checks, 
   const office = service('office'),
     field = service('field'),
     admin = service('admin');
+  await site.store.write('config:20', 0, config);
   await admin.configure(ctx('admin'), {
-    revision: 0,
+    revision: 1,
     config: {
       ...config,
       formats: [

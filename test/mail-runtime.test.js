@@ -168,6 +168,39 @@ test('public callback consumes bound consent and checks the roster again before 
     'mail-failed',
   );
 });
+test('one firm mailbox survives a roster change and manual and scheduled polls route without an employee owner', async () => {
+  for (const migrate of [false, true]) {
+    const f = fixture();
+    const officeConfig = {
+      workType: '1',
+      offices: ['new-desk'],
+      locations: [{ id: 'west' }, { id: 'east' }],
+    };
+    if (migrate) await f.finish(await f.start());
+    await f.store.write('config:11', 1, officeConfig);
+    if (!migrate) {
+      const result = await f.control.resolve('mailboxConnect', admin, {
+        provider: 'google',
+        workflow: params.workflow,
+      });
+      assert.equal(
+        (await f.finish(new URL(result.url).searchParams.get('state'))).outputKey,
+        'mail-connected',
+      );
+      assert.equal((await f.auth.connection('11')).ownerId, '');
+    }
+    await f.control.resolve('mailboxPoll', admin);
+    assert.deepEqual(await f.control.scheduled(), { projects: 1, failures: 0 });
+    const polls = f.events.filter(([event]) => event === 'poll').map(([, opts]) => opts);
+    assert.equal(polls.length, 2);
+    assert.deepEqual(
+      polls.map((p) => p.ownerId),
+      [null, null],
+    );
+    assert.equal(polls[0].connectionId, polls[1].connectionId);
+    await assert.rejects(f.start(), /disconnect/i);
+  }
+});
 test('manual and scheduled intake use the same bounded secured worker and never impersonate its office owner', async () => {
   const f = fixture();
   await f.finish(await f.start());

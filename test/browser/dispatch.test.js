@@ -4,8 +4,8 @@ import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { startPreview } from '../../scripts/dev.mjs';
 
-async function preview(t, seed = false) {
-  const { server, url } = await startPreview(0, seed);
+async function preview(t, seed = false, options) {
+  const { server, url } = await startPreview(0, seed, options);
   t.after(
     () =>
       new Promise((resolve) => {
@@ -35,7 +35,7 @@ test(
   'team setup, field assignment and the mailbox use saved Jira names beyond the first 50 search results',
   { timeout: 90000 },
   async (t) => {
-    const { page, url, go } = await preview(t, 'mail');
+    const { page, url, go } = await preview(t, 'mail', { legacyRoster: true });
     const params = new Set();
     const admin = { headers: { 'X-Preview-Actor': 'admin' } };
     const ws = (await (await page.request.post(url + '/rpc/workspace', admin)).json()).data;
@@ -129,8 +129,9 @@ test(
   'an admin sets the shift and territory, the office accepts a suggestion and overrides it after a decline',
   { timeout: 90000 },
   async (t) => {
-    const { page, url, go } = await preview(t);
-    await page.goto(url);
+    const { page, url, go } = await preview(t, true, { legacyRoster: true });
+    await page.goto(url + '/?workspace=1&as=admin');
+    await go('Configuration');
     await page.getByRole('button', { name: /6.*Team permissions/i }).click();
     await go('Find users');
     await page.getByLabel('Person to add').selectOption('signer');
@@ -150,13 +151,14 @@ test(
     await page.goto(url + '/?workspace=1&as=office');
     await go('Create valuation');
     await go('Use fictional request');
+    await page.getByLabel('Request reference').fill('LEGACY-SHIFT-TEST');
     await page.getByLabel('Inspection territory').fill('Jaipur West');
     const enrollment = page.waitForRequest((r) => r.url().endsWith('/rpc/enroll'));
     await go('Create Jira work item');
     const { issueId } = (await enrollment).postDataJSON();
     await page.getByText(/lowest visible workload/).waitFor();
     assert.equal(await page.getByLabel('Assign field executive').inputValue(), 'field');
-    await page.getByText(/0 visible assigned work items/).waitFor();
+    await page.getByText(/1 visible assigned work items/).waitFor();
     await page.route(
       '**/rpc/dispatchRecommendation',
       async (route) => {
@@ -194,6 +196,80 @@ test(
       data: { issueId },
     });
     assert.equal((await r.json()).data.issue.assignee, 'signer');
+  },
+);
+
+test(
+  'a firm onboards two offices, verifies at the matching office and overrides the field assignment until acceptance',
+  { timeout: 90000 },
+  async (t) => {
+    const { page, url, go } = await preview(t);
+    await page.goto(url);
+    await page.getByRole('button', { name: /6.*Team permissions/i }).click();
+    await go('Remove office');
+    await go('Find users');
+    const person = page.getByLabel('Person to add');
+    async function addOffice(name, areas) {
+      await go('Add office');
+      await page
+        .getByRole('group', { name: 'New office', exact: true })
+        .getByLabel('Office location')
+        .fill(name);
+      const office = page.getByRole('group', { name, exact: true });
+      await office.getByLabel('Office PINs or areas').fill(areas);
+      return office;
+    }
+    async function addPerson(office, id, name, role, coverage) {
+      await person.selectOption(id);
+      await office.getByRole('button', { name: 'Add selected employee' }).click();
+      const row = office
+        .locator('.rolebox')
+        .filter({ has: page.getByRole('heading', { name, exact: true }) });
+      await row.getByLabel('Employee role').selectOption(role);
+      if (coverage) await row.getByLabel('Field coverage').fill(coverage);
+    }
+    const jaipur = await addOffice('Jaipur', '302021');
+    await addPerson(jaipur, 'office', 'Riya · Office reviewer', 'office');
+    await addPerson(jaipur, 'field', 'Priya · Field executive', 'field', '302021, Jaipur West');
+    const ajmer = await addOffice('Ajmer', '305001');
+    await addPerson(ajmer, 'signer', 'Arun · Approver', 'both', '305001, Civil Lines');
+    assert.equal(
+      await jaipur.getByRole('button', { name: 'Add selected employee' }).isDisabled(),
+      true,
+    );
+    await page.getByRole('button', { name: /7.*Test and activate/i }).click();
+    await go('Test and activate');
+    await go('Mailbox');
+    await page.getByText(/One firm mailbox serves all office locations/).waitFor();
+    assert.equal(await page.getByLabel('Office assignee').count(), 0);
+    await page.goto(url + '/?workspace=1&as=office');
+    await go('Create valuation');
+    await go('Use fictional request');
+    await page.getByLabel('Property address').fill('24 Station Road, Ajmer');
+    await page.getByLabel('Property PIN / ZIP code').fill('305001');
+    const enrollment = page.waitForRequest((r) => r.url().endsWith('/rpc/enroll'));
+    await go('Create Jira work item');
+    const { issueId } = (await enrollment).postDataJSON();
+    await page.getByText(/Office verifier: Arun/).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Verify and assign' }).count(), 0);
+    const openAs = (who) => page.goto(url + '/?issue=' + issueId + '&as=' + who);
+    await openAs('signer');
+    assert.equal(await page.getByRole('button', { name: 'Verify and assign' }).isDisabled(), true);
+    await go('Open case document');
+    await go('Overview');
+    await page.getByLabel('I verified the case document').check();
+    await go('Verify and assign');
+    await page.getByText(/Assigned field executive: Arun/).waitFor();
+    // A different field-only member uses the override through the actual issue panel.
+    await openAs('field');
+    await page.getByLabel('Override field executive').selectOption('field');
+    await go('Override field assignment');
+    await page.getByText(/Assigned field executive: Priya/).waitFor();
+    await go('Open field assignment');
+    await go('Accept and start inspection');
+    await openAs('office');
+    await page.getByText('Inspection in progress', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Override field assignment' }).count(), 0);
   },
 );
 

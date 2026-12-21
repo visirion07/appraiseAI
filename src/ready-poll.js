@@ -17,8 +17,8 @@ export function makeReadyPoll({ store, now, processThread, generationKey, hash, 
       'Invalid ready-mail route.',
     );
     requireThat(
-      options.config?.offices.includes(ownerId),
-      'Choose a configured office user for mailbox intake.',
+      options.config?.locations?.length ? ownerId === null : options.config?.offices.includes(ownerId),
+      'Check the configured office assignment for mailbox intake.',
     );
     requireThat(
       ['listReady', 'getReadyThread', 'getReadyAttachment', 'markProcessing'].every(

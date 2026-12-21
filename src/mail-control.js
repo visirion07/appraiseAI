@@ -73,7 +73,7 @@ function inactive() {
   return Object.assign(new Error(messages.inactive), { inactive: true });
 }
 const roster = (config, owner) =>
-  typeof owner === 'string' && !!owner && config?.offices?.includes(owner);
+  config?.locations?.length ? config.offices.length > 0 : typeof owner === 'string' && !!owner && config?.offices?.includes(owner);
 export function makeMailControl({
   store,
   auth,
@@ -197,7 +197,7 @@ export function makeMailControl({
         mailboxId: grant.mailboxId,
         connectionId: grant.connectionId,
         connectedAt: grant.connectedAt,
-        ownerId: owner,
+        ownerId: record.data.locations ? null : owner,
         config: record.data,
         isActive,
         source,
@@ -262,7 +262,7 @@ export function makeMailControl({
       );
       return auth.start(id, {
         provider: p.provider,
-        ownerId: p.ownerId,
+        ownerId: ws.config.locations ? '' : p.ownerId,
         exclusive: true,
       });
     }

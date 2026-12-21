@@ -111,6 +111,8 @@ export const INTAKE = {
   propertyId: 'Property identifier',
   address: 'Property address',
   territory: 'Inspection territory',
+  postalCode: 'Property PIN / ZIP code',
+  coordinates: 'Property coordinates (latitude, longitude)',
   type: 'Property type',
   requesterPropertyType: 'Property type on requester instruction',
   reportType: 'Valuation family',
@@ -171,8 +173,24 @@ function strings(input, max = 75) {
 export function territoryName(value) {
   return clean(value, 80).normalize('NFC').replace(/\s+/g, ' ');
 }
+export function areaKey(value) {
+  return String(value || '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
 export function dispatchTerritories(config) {
   const unique = new Map();
+  if (config.locations) {
+    for (const office of config.locations)
+      for (const area of [
+        office.name,
+        ...office.areas,
+        ...office.employees.flatMap((p) => p.areas),
+      ])
+        unique.set(area.toLowerCase(), area);
+  }
   for (const profile of config.dispatch?.profiles || []) {
     for (const name of profile.territories) {
       const key = name.toLowerCase();
@@ -180,6 +198,78 @@ export function dispatchTerritories(config) {
     }
   }
   return [...unique.values()].sort((a, b) => a.localeCompare(b));
+}
+export function coordinates(value) {
+  const raw = clean(value, 64);
+  if (!raw) return '';
+  const parts = raw.split(',').map((s) => s.trim());
+  requireThat(
+    parts.length === 2 &&
+      parts.every((s) => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)) &&
+      Math.abs(Number(parts[0])) <= 90 &&
+      Math.abs(Number(parts[1])) <= 180,
+    'Enter latitude and longitude as two decimal numbers separated by a comma.',
+  );
+  return parts.map(Number).join(', ');
+}
+function normalizeLocations(rows) {
+  requireThat(
+    Array.isArray(rows) && rows.length && rows.length <= 75,
+    'Add at least one office location.',
+  );
+  const ids = new Set(),
+    places = new Set(),
+    staff = new Set(),
+    positions = new Set();
+  const areas = (values) => {
+    const distinct = new Map();
+    for (const value of strings(values || []).map(territoryName)) {
+      const key = areaKey(value);
+      requireThat(key, 'Enter a PIN/ZIP code or locality name.');
+      distinct.set(key, value);
+    }
+    return [...distinct.values()];
+  };
+  return rows.map((row) => {
+    requireThat(row && typeof row === 'object', 'Enter the office details.');
+    const id = required(row.id, 'an office ID', 80);
+    const name = territoryName(required(row.name, 'the office location', 80));
+    const place = areaKey(name);
+    requireThat(place, 'Enter the office location.');
+    const position = coordinates(row.coordinates);
+    requireThat(
+      !ids.has(id) && !places.has(place) && (!position || !positions.has(position)),
+      'Use one office per location.',
+    );
+    ids.add(id);
+    places.add(place);
+    if (position) positions.add(position);
+    requireThat(
+      Array.isArray(row.employees) && row.employees.length <= 150,
+      'Check the office employee list.',
+    );
+    const employees = row.employees.map((person) => {
+      requireThat(person && typeof person === 'object', 'Select an office employee.');
+      const accountId = required(person.accountId, 'a Jira employee', 160);
+      requireThat(
+        !staff.has(accountId),
+        'Assign each employee to one office and choose Both for a dual role.',
+      );
+      requireThat(['office', 'field', 'both'].includes(person.role), 'Select an employee role.');
+      staff.add(accountId);
+      const coverage = person.role === 'office' ? [] : areas(person.areas);
+      requireThat(
+        person.role === 'office' || coverage.length,
+        'Enter PIN/ZIP codes or areas for every field executive.',
+      );
+      return { accountId, role: person.role, areas: coverage };
+    });
+    requireThat(
+      employees.some((p) => p.role !== 'field'),
+      'Add an in-office or dual-role employee at each location.',
+    );
+    return { id, name, coordinates: position, areas: areas(row.areas), employees };
+  });
 }
 function normalizeDispatch(raw, fieldTeam) {
   const timeZone = required(raw.timeZone, 'the dispatch time zone', 80);
@@ -253,15 +343,23 @@ export function normalizeConfig(raw, meta) {
     'Select supported property types.',
   );
   const result = { firm, bank, types, unit: raw.unit, workType, correctionType, mapping };
-  for (const name of ['offices', 'fieldTeam', 'reviewers', 'approvers'])
+  for (const name of ['reviewers', 'approvers'])
     result[name] = strings(raw[name] || []);
+  if (raw.locations !== undefined) {
+    result.locations = normalizeLocations(raw.locations);
+    const employees = result.locations.flatMap((o) => o.employees);
+    result.offices = employees.filter((p) => p.role !== 'field').map((p) => p.accountId);
+    result.fieldTeam = employees.filter((p) => p.role !== 'office').map((p) => p.accountId);
+  } else {
+    result.offices = strings(raw.offices || []);
+    result.fieldTeam = strings(raw.fieldTeam || []);
+    if (raw.dispatch) result.dispatch = normalizeDispatch(raw.dispatch, result.fieldTeam);
+  }
   requireThat(result.fieldTeam.length, 'Add at least one field executive.');
-  if (raw.dispatch) result.dispatch = normalizeDispatch(raw.dispatch, result.fieldTeam);
   for (const name of ['sopPage', 'bankPage']) {
     result[name] = clean(raw[name], 32);
     requireThat(!result[name] || /^\d+$/.test(result[name]), 'Enter a numeric Confluence page ID.');
   }
-  result.historyKey = jiraKey(raw.historyKey);
   return result;
 }
 export function capabilities(config, id, permissions) {
@@ -307,10 +405,12 @@ export function inspectionTemplate(type) {
 export function normalizeIntake(raw, config) {
   const intake = Object.fromEntries(Object.entries(INTAKE).map(([k]) => [k, clean(raw[k])]));
   intake.territory = territoryName(raw.territory);
+  intake.postalCode = clean(raw.postalCode, 24);
+  intake.coordinates = coordinates(raw.coordinates);
   for (const key of ['bank', 'applicant', 'address', 'propertyId', 'purpose'])
     required(intake[key], INTAKE[key].toLowerCase());
   requireThat(config.types.includes(intake.type), 'Select an enabled property type.');
-  intake.historyKey = jiraKey(intake.historyKey || config.historyKey);
+  intake.historyKey = jiraKey(intake.historyKey);
   intake.due = date(intake.due);
   intake.received = date(intake.received);
   intake.effectiveDate = date(intake.effectiveDate);
@@ -329,7 +429,8 @@ export function openCase(raw, config, issue, actor, time) {
     key: issue.key,
     projectId: issue.projectId,
     intake,
-    officeOwner: actor,
+    officeOwner: config.locations ? null : actor,
+    ...(config.locations && { routing: { officeId: '', officeName: '', verified: null } }),
     fieldOwner: null,
     status: STAGES[0],
     phase: '',

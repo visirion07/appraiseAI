@@ -328,6 +328,9 @@ export function makeStore(client) {
     } catch (error) {
       const current = await head(key);
       if ((current?.revision || 0) !== expected) throw new Error(conflict);
+      for (const check of requestClaims.filter((claim) => claim.checkOnly)) {
+        if (((await head(check.key))?.revision || 0) !== check.expected) throw new Error(conflict);
+      }
       throw error;
     }
   }

@@ -272,7 +272,7 @@ test('Rovo uses authenticated context for access, reads the selected case, and l
     api = f.api('admin'),
     svc = makeService(api, f.store),
     ctx = { accountId: 'admin', projectId: '20' };
-  await svc.configure(ctx, { revision: 0, config });
+  await f.store.write('config:20', 0, config);
   const native = f.createIssue('Valuation');
   await svc.enroll(ctx, { intake, issueId: native.id });
   const rev = (await svc.detail(ctx, { issueId: native.id })).record.revision;
@@ -295,7 +295,7 @@ test('Rovo resolves a missing caller from the signed-in Jira session and ignores
   const f = fixture();
   const service = makeService(f.api('admin'), f.store);
   const ctx = { projectId: '20', accountId: 'admin' };
-  await service.configure(ctx, { revision: 0, config });
+  await f.store.write('config:20', 0, config);
   const native = f.createIssue('Fictional valuation');
   await service.enroll(ctx, { intake, issueId: native.id });
   const asActor = (actor) => ({

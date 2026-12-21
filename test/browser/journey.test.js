@@ -65,10 +65,11 @@ test(
     await act('office');
     await go('Create valuation');
     await go('Use fictional request');
+    assert.equal(await page.getByLabel('Historical Jira issue key').inputValue(), '');
+    await page.getByLabel('Historical Jira issue key').fill('VAL-19');
     await go('Create Jira work item');
-    await go('Check Teamwork Graph workload');
-    await page.getByText(/visible assigned work items/).waitFor();
-    await go('Assign inspection');
+    await page.getByLabel('I verified the case document').check();
+    await go('Verify and assign');
     await act('field');
     await page.setViewportSize({ width: 390, height: 844 });
     await fieldPanel();

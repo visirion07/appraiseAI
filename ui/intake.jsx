@@ -19,7 +19,6 @@ export function Intake({ ws, issue, mail, run, onOpen }) {
           type: cfg.types[0],
           source: 'Email',
           priority: 'Medium',
-          historyKey: cfg.historyKey,
           received: new Date().toISOString().slice(0, 10),
         },
   );

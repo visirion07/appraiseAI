@@ -5,7 +5,7 @@ export const team = [
   { id: 'signer', name: 'Arun · Approver' },
 ];
 import { exampleInspection } from './example.js';
-export { exampleSetup } from './example.js';
+export { exampleSetup, exampleLocations } from './example.js';
 const previewUrl = new URL(location.href);
 const initialActor = previewUrl.searchParams.get('as');
 if (team.some((user) => user.id === initialActor)) {

@@ -14,7 +14,6 @@ export const config = {
   approvers: ['signer'],
   sopPage: '',
   bankPage: '',
-  historyKey: '',
   mapping: Object.fromEntries(STAGES.map((s, i) => [s, String(i + 1)])),
 };
 export const intake = {

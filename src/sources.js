@@ -70,8 +70,8 @@ export function readHistory(issue, prior) {
     basis: fields['measurement basis'] || '',
   };
 }
-export async function readSources(brief, api, store, canUseHistoricalCase = () => false) {
-  const pages = await Promise.all(
+export function readGuidancePages(brief, api) {
+  return Promise.all(
     ['sop', 'bank']
       .filter((role) => brief[role + 'Page'])
       .map(async (role) => {
@@ -82,6 +82,9 @@ export async function readSources(brief, api, store, canUseHistoricalCase = () =
         }
       }),
   );
+}
+export async function readSources(brief, api, store, canUseHistoricalCase = () => false) {
+  const pages = await readGuidancePages(brief, api);
   let history = null;
   if (brief.historyKey) {
     try {
