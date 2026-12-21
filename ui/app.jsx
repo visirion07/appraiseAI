@@ -52,7 +52,7 @@ function Queue({ rows, tab, ws, open }) {
       <section className="panel">
         <div className="between">
           <h2>{tab === 'Summary' ? 'Recent valuations' : tab}</h2>
-          <Input label="Search cases" value={q} onChange={search} />
+          <Input label="Search cases" type="search" value={q} onChange={search} />
         </div>
         {filtered.length ? (
           <div className="tablewrap">

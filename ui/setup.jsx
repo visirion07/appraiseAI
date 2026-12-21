@@ -175,6 +175,7 @@ export function Setup({ ws, run, finish }) {
                 <Input
                   key={s}
                   label={s}
+                  placeholder="Choose a Jira status"
                   value={draft.mapping[s]}
                   options={(selected?.statuses || []).map((t) => ({ value: t.id, label: t.name }))}
                   onChange={(v) => set('mapping', { ...draft.mapping, [s]: v })}
@@ -230,7 +231,7 @@ export function Setup({ ws, run, finish }) {
         {step === 5 && (
           <>
             <div className="row">
-              <Input label="Find a Jira user" value={query} onChange={setQuery} />
+              <Input label="Find a Jira user" type="search" value={query} onChange={setQuery} />
               <Button onClick={lookup}>Find users</Button>
             </div>
             {users.length > 0 && (

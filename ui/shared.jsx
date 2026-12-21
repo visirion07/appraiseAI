@@ -1,6 +1,7 @@
 import React from 'react';
 import { openPath, thumbnail } from 'appraise-host';
 import { skillKnowledge } from '../src/knowledge.js';
+import { fieldHint } from './field-hints.js';
 
 const missingName = (id) => 'Name unavailable (' + id + ')';
 
@@ -81,6 +82,27 @@ function DateInput({ onChange, ...props }) {
   }, [onChange]);
   return <input {...props} type="date" ref={control} onInput={onChange} />;
 }
+function SelectInput({ options, hint, ...props }) {
+  const choices = options.map((o) => (typeof o === 'string' ? { value: o, label: o } : o));
+  const selected = choices.find((o) => String(o.value) === String(props.value));
+  const prompt =
+    !selected || (selected.value === '' && (!selected.label || /^(select|choose)\b/i.test(selected.label)));
+  const emptyLabel = choices.length ? hint : 'No options available';
+  return (
+    <select {...props} data-show-hint={prompt || undefined}>
+      {!selected && (
+        <option value={props.value} disabled hidden>
+          {props.value !== '' ? 'Current selection unavailable' : emptyLabel}
+        </option>
+      )}
+      {choices.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.value === '' && !o.label ? hint : o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
 export function Input({
   label,
   value,
@@ -92,9 +114,13 @@ export function Input({
   help,
   disabled = false,
   multiline = false,
+  placeholder,
   ...rest
 }) {
   const id = React.useId();
+  const temporal = ['date', 'time', 'datetime-local'].includes(type);
+  const hint = placeholder ??
+    (disabled ? 'Not recorded' : fieldHint(label, options ? 'select' : type, multiline));
   const changeValue = (event) => onChange(event.currentTarget.value);
   const props = {
     id,
@@ -112,22 +138,16 @@ export function Input({
         {required && ' *'}
       </label>
       {options ? (
-        <select {...props}>
-          {options.map((o) => {
-            const [v, l] = typeof o === 'string' ? [o, o] : [o.value, o.label];
-            return (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            );
-          })}
-        </select>
+        <SelectInput {...props} options={options} hint={hint} />
       ) : multiline ? (
-        <textarea rows={3} {...props} />
-      ) : type === 'date' ? (
-        <DateInput {...props} />
+        <textarea rows={3} {...props} placeholder={hint} />
+      ) : temporal ? (
+        <span className="temporal-input">
+          {type === 'date' ? <DateInput {...props} /> : <input type={type} {...props} />}
+          {props.value === '' && <span aria-hidden="true" className="temporal-hint">{hint}</span>}
+        </span>
       ) : (
-        <input type={type} {...props} />
+        <input type={type} {...props} placeholder={hint} />
       )}
       {help && <small id={id + '-hint'}>{help}</small>}
     </div>

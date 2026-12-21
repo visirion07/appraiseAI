@@ -59,6 +59,30 @@ async function checkPrimaryButton(page, name) {
   await page.emulateMedia({ colorScheme: null });
 }
 
+test('an unmapped Jira status shows a prompt and a missing saved status stays identifiable', async (t) => {
+  const { page, url, go } = await preview(t, true);
+  await page.route('**/rpc/workspace', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.data.config.mapping['New request'] = '';
+    body.data.config.mapping.Assigned = 'retired-id';
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto(url + '/?workspace=1&as=admin');
+  await go('Configuration');
+  await page.getByRole('button', { name: /3.*Workflow/ }).click();
+  const unmapped = page.getByLabel('New request', { exact: true });
+  const retired = page.getByLabel('Assigned', { exact: true });
+  assert.equal(await unmapped.inputValue(), '');
+  assert.equal(await unmapped.locator('option:checked').innerText(), 'Choose a Jira status');
+  assert.equal(await retired.inputValue(), 'retired-id');
+  assert.equal(await retired.locator('option:checked').innerText(), 'Current selection unavailable');
+  const available = await unmapped.locator('option:enabled').first().getAttribute('value');
+  await unmapped.selectOption(available);
+  assert.equal(await unmapped.inputValue(), available);
+  assert.equal(await unmapped.getAttribute('data-show-hint'), null);
+});
+
 test(
   'team setup, field assignment and the mailbox use saved Jira names beyond the first 50 search results',
   { timeout: 90000 },

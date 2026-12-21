@@ -83,6 +83,9 @@ test('a Jira reassignment can be confirmed and the inspection started directly f
   await page.getByRole('heading', { name: 'Visit verification' }).waitFor();
   assert.equal(await access.isDisabled(), true);
   await go('Accept and start inspection');
+  assert.equal(await access.inputValue(), '');
+  assert.equal(await access.locator('option:checked').innerText(), 'Choose site access');
+  assert.equal(await access.locator('option[value=""]').count(), 1);
   await present.fill('Owner at the inspection');
   await access.focus();
   await access.press('f');

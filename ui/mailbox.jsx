@@ -439,6 +439,7 @@ export function Mailbox({ ws, run, configure }) {
                   id={callbackId}
                   readOnly
                   value={status.callbackUrl || ''}
+                  placeholder="Redirect URL unavailable"
                   onFocus={(e) => e.target.select()}
                 />
               </div>

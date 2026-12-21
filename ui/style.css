@@ -263,6 +263,34 @@ legend {
 .control textarea {
   resize: vertical;
 }
+.control select[data-show-hint] {
+  color: var(--muted);
+}
+.control option {
+  color: var(--brand-ink);
+}
+.temporal-input {
+  position: relative;
+  display: block;
+}
+.temporal-hint {
+  position: absolute;
+  inset-block: 1px;
+  inset-inline: 1px 2.4em;
+  display: flex;
+  align-items: center;
+  padding-inline-start: 8px;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--muted);
+  pointer-events: none;
+}
+.temporal-input:focus-within .temporal-hint {
+  display: none;
+}
+.temporal-input input:disabled + .temporal-hint {
+  background: var(--subtle);
+}
 /* Reserve space for the chevron while retaining the native select interaction. */
 select:not([multiple]):not([size]) {
   appearance: none;

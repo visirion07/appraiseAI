@@ -71,6 +71,7 @@ export function FormatAnswers({ c, packet = {}, onChange, editable }) {
           <Input
             key={q.key}
             label={q.label}
+            placeholder="Enter your findings for this item"
             value={
               Object.hasOwn(packet.formatAnswers || {}, q.key) ? packet.formatAnswers[q.key] : ''
             }
@@ -147,7 +148,7 @@ export function HandoffTable({ group, packet = {}, files = [], prompts = [], edi
                     label={label}
                     type={key === 'date' ? 'date' : 'text'}
                     value={row[key]}
-                    options={opts && [{ value: '', label: 'Select' }, ...opts]}
+                    options={opts && ['', ...opts]}
                     onChange={(value) => update(i, key, value)}
                   />
                 );

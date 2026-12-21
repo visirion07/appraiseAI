@@ -118,5 +118,14 @@ test(
       reportDefinition(saved, { key: 'VAL-77', version: 1, firm: 'Northstar' }).content,
     );
     assert.ok(pdfText.includes('1,450 sq ft') && !pdfText.includes('1,320 sq ft'));
+    await page.evaluate(() => localStorage.setItem('saved', JSON.stringify({ type: 'doc', content: [{ type: 'paragraph' }] })));
+    await page.reload();
+    assert.equal(await doc.getAttribute('aria-placeholder'), 'Start writing the valuation report');
+    assert.equal(await doc.evaluate(el => getComputedStyle(el, '::before').content), '"Start writing the valuation report"');
+    assert.equal((await doc.innerText()).trim(), '');
+    await doc.fill('Officer observation');
+    assert.equal(await doc.evaluate(el => getComputedStyle(el, '::before').content), 'none');
+    await button('Save draft').click();
+    assert.equal(reportDocumentText(await page.evaluate(() => JSON.parse(localStorage.getItem('saved')))).trim(), 'Officer observation');
   },
 );

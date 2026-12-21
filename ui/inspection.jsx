@@ -157,6 +157,7 @@ export function Inspection({ detail, ws, run, change, step, setStep, syncNotice 
               <div className="row">
                 <Input
                   label={'Caption for ' + a.name}
+                  placeholder="Describe what the photograph shows"
                   value={a.caption}
                   onChange={(v) =>
                     setEvidence((es) => es.map((e) => (e.id === a.id ? { ...e, caption: v } : e)))
@@ -341,6 +342,7 @@ export function Inspection({ detail, ws, run, change, step, setStep, syncNotice 
                 <Input
                   key={k}
                   label={label}
+                  placeholder={k === 'area' ? 'Enter the measured area' : undefined}
                   type={k === 'visitDate' ? 'date' : 'text'}
                   value={form[k]}
                   help={
@@ -352,7 +354,7 @@ export function Inspection({ detail, ws, run, change, step, setStep, syncNotice 
                   }
                   options={
                     FIELD_OPTIONS[k]
-                      ? [{ value: '', label: 'Select' }, ...FIELD_OPTIONS[k]]
+                      ? ['', ...FIELD_OPTIONS[k]]
                       : undefined
                   }
                   disabled={!editable}

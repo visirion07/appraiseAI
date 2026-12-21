@@ -63,8 +63,31 @@ test(
     await go('Test and activate');
     await page.getByRole('heading', { name: 'Valuation workspace' }).waitFor();
     await act('office');
+    const search = page.getByLabel('Search cases');
+    assert.equal(await search.getAttribute('placeholder'), 'Case key or address');
+    await search.fill('no matching case');
+    await page.getByText('No cases match this search.').waitFor();
+    await search.fill('');
+    assert.ok(await search.evaluate((el) => el.matches(':placeholder-shown')));
     await go('Create valuation');
+    const address = page.getByLabel('Property address');
+    assert.equal(await address.getAttribute('placeholder'), 'Street address, locality and city');
+    assert.equal(await address.inputValue(), '');
+    assert.ok(await address.evaluate((el) => el.validity.valueMissing));
+    const due = page.getByLabel('Due date', { exact: true });
+    const dueHint = page.getByText('Choose a due date', { exact: true });
+    assert.equal(await due.getAttribute('type'), 'date');
+    assert.ok(await dueHint.isVisible());
+    await due.focus();
+    assert.equal(await dueHint.isVisible(), false);
+    await address.focus();
+    assert.ok(await dueHint.isVisible());
+    assert.equal(await page.getByLabel('Valuation family').locator('option:checked').innerText(), 'As supplied at intake');
+    assert.ok(await page.locator('.grid input[type=text], .grid textarea').evaluateAll(
+      (fields) => fields.length > 0 && fields.every((el) => el.placeholder.trim()),
+    ));
     await go('Use fictional request');
+    assert.equal(await address.evaluate((el) => el.matches(':placeholder-shown')), false);
     assert.equal(await page.getByLabel('Historical Jira issue key').inputValue(), '');
     await page.getByLabel('Historical Jira issue key').fill('VAL-19');
     await go('Create Jira work item');

@@ -176,12 +176,14 @@ export function ReportEditor({
       editable: () => editable,
       nodeViews: { attachment_image: (node) => imageView(node, allowed) },
       attributes: editable
-        ? {
+        ? ({ doc }) => ({
             role: 'textbox',
             'aria-label': ariaLabel || 'Report working document',
             'aria-multiline': 'true',
+            'aria-placeholder': 'Start writing the valuation report',
+            'data-empty': String(doc.childCount === 1 && doc.firstChild.isTextblock && doc.firstChild.content.size === 0),
             spellcheck: 'true',
-          }
+          })
         : { role: 'document', 'aria-label': ariaLabel || 'Valuation report document' },
       handleClick: (_view, _pos, event) => {
         const anchor = event.target.closest?.('a[href]');
@@ -369,7 +371,7 @@ export function ReportEditor({
             <div className="report-tool-form">
               <label>
                 Source link
-                <input value={href} onChange={(e) => setHref(e.target.value)} />
+                <input placeholder="Paste a source URL" value={href} onChange={(e) => setHref(e.target.value)} />
               </label>
               <button type="button" onClick={applyLink}>
                 Apply link
@@ -401,6 +403,7 @@ export function ReportEditor({
                     setImageCaption(photos.find((f) => f.id === e.target.value)?.caption || '');
                   }}
                 >
+                  {!imageId && <option value="" disabled hidden>Choose a photograph</option>}
                   {photos.map((file) => (
                     <option key={file.id} value={file.id}>
                       {file.name}
@@ -412,6 +415,7 @@ export function ReportEditor({
                 Photograph caption
                 <input
                   value={imageCaption}
+                  placeholder="Describe what the photograph shows"
                   maxLength={3000}
                   onChange={(e) => setImageCaption(e.target.value)}
                 />
@@ -434,6 +438,7 @@ export function ReportEditor({
                 Selected photograph caption
                 <input
                   value={selection.image.alt}
+                  placeholder="Describe what the photograph shows"
                   maxLength={3000}
                   onChange={(e) => {
                     const editor = view.current,
