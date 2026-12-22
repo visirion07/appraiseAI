@@ -319,3 +319,40 @@ test('Rovo resolves a missing caller from the signed-in Jira session and ignores
     /not assigned/,
   );
 });
+
+test('each Forge environment requests, retries and clears only its own draft label', async () => {
+  for (const [environment, label] of [
+    ['PRODUCTION', 'appraise-rovo-production'],
+    ['STAGING', 'appraise-rovo-staging'],
+    ['DEVELOPMENT', 'appraise-rovo-requested'],
+  ]) {
+    const issue = structuredClone(row);
+    const other = environment === 'PRODUCTION' ? 'appraise-rovo-requested' : 'appraise-rovo-production';
+    issue.fields.labels.push(other);
+    const changes = [];
+    const gateway = makeAtlassian({
+      async requestJira(path, opts = {}) {
+        if (!opts.method) return response(issue);
+        for (const change of JSON.parse(opts.body).update.labels) {
+          changes.push(change);
+          if (change.add) issue.fields.labels.push(change.add);
+          if (change.remove) issue.fields.labels = issue.fields.labels.filter((v) => v !== change.remove);
+        }
+        return response(null, 204);
+      },
+    }, environment);
+    const job = { owner: 'office', statusId: '1' };
+    const field = { intake, casePreparation: { state: 'waiting' } };
+    await gateway.align(issue, job, field);
+    await gateway.align(issue, job, field);
+    await gateway.align(issue, { ...job, kind: 'retryCasePreparation' }, field);
+    await gateway.clearDraftLabel(issue.id);
+    await gateway.align(issue, job, { intake, reportRequest: { state: 'waiting' } });
+    await gateway.align(issue, job, { intake, reportRequest: { state: 'ready' } });
+    assert.deepEqual(changes, [
+      { add: label }, { remove: label }, { add: label },
+      { remove: label }, { add: label }, { remove: label },
+    ]);
+    assert.deepEqual(issue.fields.labels, ['appraise-ai', other]);
+  }
+});

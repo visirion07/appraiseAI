@@ -1,3 +1,7 @@
+environment:
+  variables:
+    - key: APPRAISE_AUTOMATION_SUFFIX
+      default: ''
 app:
   id: ari:cloud:ecosystem::app/27484213-a3e7-4186-aac2-54d8b586a32f
   package:
@@ -108,7 +112,7 @@ modules:
         - appraisal-context
         - read-appraisal-knowledge
     - key: appraisal-report-agent
-      name: Appraisal Report Agent
+      name: Appraisal Report Agent${APPRAISE_AUTOMATION_SUFFIX}
       icon: resource:workspace;app-icon.svg
       description: Prepare field case documents and editable valuation reports using the firm's registered formats.
       prompt: >
@@ -182,7 +186,7 @@ modules:
           required: true
           description: Jira key of the appraisal case.
     - key: save-rovo-report
-      name: Save Rovo appraisal draft
+      name: Save Rovo appraisal draft${APPRAISE_AUTOMATION_SUFFIX}
       function: report-result
       actionVerb: UPDATE
       description: Save the requested Rovo field brief or editable valuation report on its originating case.

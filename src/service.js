@@ -30,7 +30,6 @@ const awaitingCase = (c) => c.casePreparation?.state === 'waiting';
 const awaitingDraft = (c) => awaitingCase(c) || c.reportRequest?.state === 'waiting';
 const hasMailLabel = (issue) =>
   issue.labels?.some((label) => /^appraise-mail-[a-f0-9]{64}$/.test(label));
-const importingMail = () => ({ state: 'importing', intake: {}, attachments: [], reasons: [] });
 const heldMail = (mail) =>
   mail?.state === 'held' ||
   ['irrelevant', 'uncertain', 'review', 'duplicate'].includes(mail?.screeningDecision);
@@ -199,11 +198,11 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
     if (!record) {
       requireThat(ws.roles.office, 'This issue has no appraisal case.');
       const receipt = await readMailProvenance(store, issue.projectId, issue.id);
-      return {
-        issue,
-        record: null,
-        mail: receipt || (hasMailLabel(issue) ? importingMail() : null),
-      };
+      requireThat(
+        receipt || !hasMailLabel(issue),
+        'No email receipt in this environment. Refresh after import or open the originating app.',
+      );
+      return { issue, record: null, mail: receipt };
     }
     ({ issue, record } = await migrateReport(ws, issue, record));
     if (!record.data.pending && awaitingDraft(record.data)) {
@@ -337,7 +336,9 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
         if (!c) {
           if (!ws.roles.office) return null;
           const mail = await readMailSummary(store, issue.projectId, issue.id);
-          if (!mail && !hasMailLabel(issue)) return null;
+          // A Jira label can belong to a different Forge environment. Only the
+          // local receipt pointer proves this installation is importing the issue.
+          if (!mail) return null;
           return {
             id: issue.id,
             key: issue.key,

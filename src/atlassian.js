@@ -1,5 +1,5 @@
 import { DRAFT_LABEL } from './report.js';
-import api, { route } from '@forge/api';
+import api, { getAppContext, route } from '@forge/api';
 import { requireThat } from './model.js';
 
 async function json(response, operation) {
@@ -52,7 +52,16 @@ function issueRecord(r) {
 function jsonBody(method, value) {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) };
 }
-export function makeAtlassian(client = api.asUser()) {
+// Jira issues and Automation rules are shared by installations on the same site.
+// Pick the trigger from Forge's trusted invocation context, never the UI payload.
+export function makeForgeAtlassian(client) {
+  return makeAtlassian(client, getAppContext().environmentType);
+}
+
+export function makeAtlassian(client = api.asUser(), environment = 'DEVELOPMENT') {
+  const draftLabel =
+    environment === 'PRODUCTION' ? 'appraise-rovo-production' :
+    environment === 'STAGING' ? 'appraise-rovo-staging' : DRAFT_LABEL;
   const jira = (path, op, options) =>
     client.requestJira(path, options).then((res) => json(res, op));
   async function currentAccountId() {
@@ -231,13 +240,13 @@ export function makeAtlassian(client = api.asUser()) {
     if (!current.labels.includes('appraise-ai')) labels.push({ add: 'appraise-ai' });
     const waiting =
       data.reportRequest?.state === 'waiting' || data.casePreparation?.state === 'waiting';
-    const labeled = current.labels.includes(DRAFT_LABEL);
+    const labeled = current.labels.includes(draftLabel);
     const transitioning = current.statusId !== job.statusId;
     const retrigger =
       waiting &&
       labeled &&
       (['retryDraft', 'retryCasePreparation'].includes(job.kind) || transitioning);
-    if (labeled && (!waiting || retrigger)) labels.push({ remove: DRAFT_LABEL });
+    if (labeled && (!waiting || retrigger)) labels.push({ remove: draftLabel });
     const update = labels.length ? { labels } : {};
     if (Object.keys(fields).length || Object.keys(update).length)
       await jira(
@@ -251,16 +260,16 @@ export function makeAtlassian(client = api.asUser()) {
       await jira(
         route`/rest/api/3/issue/${original.id}`,
         'Request the Rovo report draft',
-        jsonBody('PUT', { update: { labels: [{ add: DRAFT_LABEL }] } }),
+        jsonBody('PUT', { update: { labels: [{ add: draftLabel }] } }),
       );
   }
   const marker = (parent, n) => 'appraise-' + parent.id + '-correction-' + n;
   async function clearDraftLabel(id) {
-    if ((await issue(id)).labels.includes(DRAFT_LABEL))
+    if ((await issue(id)).labels.includes(draftLabel))
       await jira(
         route`/rest/api/3/issue/${id}`,
         'Clear the completed Rovo request',
-        jsonBody('PUT', { update: { labels: [{ remove: DRAFT_LABEL }] } }),
+        jsonBody('PUT', { update: { labels: [{ remove: draftLabel }] } }),
       );
   }
   async function findCorrection(parent, n) {

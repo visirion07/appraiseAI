@@ -49,20 +49,20 @@ The browser test uses installed Chrome or Chromium. Set `CHROME_PATH` to the exe
 3. Run `forge install -e development -p jira -s YOUR-SITE.atlassian.net`. To use Confluence sources, connect Confluence on the same site through Connected Apps or run `forge install -e development -p confluence -s YOUR-SITE.atlassian.net`. [Atlassian multi-app setup](https://developer.atlassian.com/platform/forge/build-an-app-compatible-with-confluence-and-jira/)
 4. Open the Jira space that will hold the valuation issues. For a new demo space, the team-managed Kanban template includes Task and Subtask. In the space's tab bar, select **Add to navigation → Apps → appraise.ai → Add to navigation** and open the new tab. A project administrator chooses the work type, correction subtask type, stage mapping, units, property templates, firm sources and people. Assign a field executive and a reviewing officer for acceptance testing. Jira project administrators can configure and review. Each field edit also requires ownership of the active inspection.
 5. Enable Jira attachments and use a workflow with reachable mapped statuses. The six current stages can share Jira statuses. Configure the demo project's permissions for creating issues and subtasks, editing due dates, assigning work and transitioning it. The app verifies the current user's access to issues and sources. A failed Jira write appears on the case with a retry action.
-6. To open the appraisal panel by default, a Jira administrator can open a ticket, select **View app actions → Appraisal case**, then choose **⋯ → Show for all work items** on the panel. This setting is enabled on the development site.
+6. To open the appraisal panel by default, a Jira administrator can open a ticket, select **View app actions → Appraisal case**, then choose **⋯ → Show for all work items** on the panel. On a site with multiple installations, check the badge first. The shared VAL site shows production by default. The **DEV** panel uses separate case storage and remains available through app actions.
 
 ### Connect the two Rovo drafting steps
 
-Use one Jira Automation rule for both case preparation and report drafting.
+Use one Jira Automation rule for both case preparation and report drafting. Deploy production with `npm run deploy:production` so the report agent and save action have a **(Prod)** suffix in Jira. Plain development deployments keep the original names.
 
-1. Choose **Field value changed** for **Labels**. Add a smart-values condition that `{{issue.labels.join(",")}}` contains `appraise-rovo-requested`.
-2. Add **Use agent**, select **Appraisal Report Agent** and use this message:
+1. Choose **Field value changed** for **Labels**. Add a smart-values condition that `{{issue.labels.join(",")}}` contains `appraise-rovo-production` for production. For development use `appraise-rovo-requested`, and for staging use `appraise-rovo-staging`. If environments share a project, use a separate flow for each environment and select the matching agent and save action.
+2. Add **Use agent**, select **Appraisal Report Agent (Prod)** in production and use this message:
 
    ```text
-   Prepare the pending appraisal document for {{issue.key}}. Read the appraisal drafting task for this issue and use the named skill, pinned firm format and applicable knowledge sources. Return its exact draftReference on the first line and the requested JSON on the following lines.
+   Prepare the pending appraisal document for {{issue.key}}. Read the appraisal drafting task for this issue and use the named skill, pinned firm format and applicable knowledge sources. Return its exact draftReference on the first line and the requested JSON on the following lines. For valuation reports, use plain prose inside each section value. The app adds headings and tables. Omit Markdown formatting.
    ```
 
-3. Add **Save Rovo appraisal draft**. Set the issue key to `{{issue.key}}` and the response to `{{agentResponse}}`. Connect the rule as a project officer who can review the case and read its Confluence sources. Enable the rule. [Atlassian Automation actions](https://support.atlassian.com/cloud-automation/docs/jira-automation-actions/#Use-Rovo-agent)
+3. Add **Save Rovo appraisal draft (Prod)** in production. Set the issue key to `{{issue.key}}` and the response to `{{agentResponse}}`. Connect the rule as a project officer who can review the case and read its Confluence sources. Enable the rule. [Atlassian Automation actions](https://support.atlassian.com/cloud-automation/docs/jira-automation-actions/#Use-Rovo-agent)
 
 On enrollment, the app assigns the visit immediately and requests instructions and evidence questions. The executive can accept or reject while Rovo prepares the brief. On field submission, the task asks for prose keyed to the report’s exact section headings and supplies the accepted evidence and calculated working. The receiver matches each response to the pending issue and version. Existing report-only rules should use the message above.
 

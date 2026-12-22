@@ -221,7 +221,8 @@ test('a new mail issue cannot be manually enrolled during the gap before its rec
   const row = site.createIssue('Received email');
   row.labels = ['appraise-ai', 'appraise-mail-' + 'a'.repeat(64)];
   const office = makeService(site.api('office'), site.store);
-  assert.equal((await office.detail(ctx('office'), { issueId: row.id })).mail.state, 'importing');
+  assert.equal((await office.list(ctx('office'), {})).rows.length, 0);
+  await assert.rejects(office.detail(ctx('office'), { issueId: row.id }), /No email receipt/);
   await assert.rejects(office.enroll(ctx('office'), { issueId: row.id, intake }), /import/i);
   await assert.rejects(
     office.enrollMail({
@@ -234,6 +235,22 @@ test('a new mail issue cannot be manually enrolled during the gap before its rec
     /receipt/i,
   );
   assert.equal(await site.store.read('case:20:' + row.id), undefined);
+});
+
+test('a shared Jira issue only appears in the environment that owns its email receipt', async () => {
+  const { site, row, service } = await setup('Applicant: Example');
+  const actor = ctx('office');
+  const own = service('office');
+  const otherStore = fixture().store;
+  await otherStore.write('config:20', 0, config);
+  const other = makeService(site.api('office'), otherStore);
+  assert.equal((await own.list(actor, {})).rows[0].phase, 'Office triage');
+  assert.equal((await own.detail(actor, { issueId: row.id })).mail.state, 'triage');
+  assert.deepEqual((await other.list(actor, {})).rows, []);
+  assert.deepEqual((await other.activity(actor, {})).rows, []);
+  await assert.rejects(other.detail(actor, { issueId: row.id }), /No email receipt/);
+  await assert.rejects(other.enroll(actor, { issueId: row.id, intake }), /import/i);
+  assert.equal(await otherStore.read('case:20:' + row.id), undefined);
 });
 
 test('an ambiguous firm format routes a complete email to office triage without starting Rovo', async () => {

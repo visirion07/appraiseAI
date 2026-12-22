@@ -26,14 +26,14 @@ This one rule prepares both the inspection brief and the report. It runs twice d
 In the Jira project's **Settings → Automation**, create a rule from scratch. Use the reviewing officer's account for the agent and app connections.
 
 1. Choose the **Field value changed** trigger, select **Labels** and allow any change.
-2. Add a smart values condition. Set the first value to `{{issue.labels.join(",")}}`, choose **contains**, and set the second value to `appraise-rovo-requested`.
-3. Add **Use agent**, select **Appraisal Report Agent** and paste the following message.
+2. Add a smart values condition. Set the first value to `{{issue.labels.join(",")}}`, choose **contains**, and set the second value to `appraise-rovo-production`.
+3. Add **Use agent**, select **Appraisal Report Agent (Prod)** and paste the following message.
 
    ```text
-   Prepare the pending appraisal document for {{issue.key}}. Read the appraisal drafting task for this issue and use the named skill, pinned firm format and applicable knowledge sources. Return its exact draftReference on the first line and the requested JSON on the following lines.
+   Prepare the pending appraisal document for {{issue.key}}. Read the appraisal drafting task for this issue and use the named skill, pinned firm format and applicable knowledge sources. Return its exact draftReference on the first line and the requested JSON on the following lines. For valuation reports, use plain prose inside each section value. The app adds headings and tables. Omit Markdown formatting.
    ```
 
-4. Add **Save Rovo appraisal draft** immediately afterward. Keep **Jira case key** as `{{issue.key}}` and **Rovo draft** as `{{agentResponse}}`. Save and turn on the rule.
+4. Search for **Save Rovo appraisal draft** and add it immediately after the agent. Choose **(Prod)** if Jira lists multiple environments. Jira may omit the suffix in the search results. If prompted, select **Connect** with the reviewing officer's account. Keep **Jira case key** as `{{issue.key}}` and **Rovo draft** as `{{agentResponse}}`. Save and turn on the rule.
 
 ## 3. Create a request by hand
 
@@ -57,6 +57,8 @@ Save these three synthetic images locally. They are test files from the sample p
 1. In **Photographs**, use **Upload photo** under the first two matching categories. Leave **Front elevation** empty.
 2. Select **Check data**. Look for **Required photographs missing**. **Submit** stays unavailable. Select **Ask Valuation Context Agent** to ask which evidence is missing and see the source.
 3. Add the front elevation, resolve any remaining findings, then select **Check data → Submit**. Rovo now prepares an editable report from the submitted inspection.
+
+If the file picker doesn't open, save the inspection draft. Open the Jira work item and choose **Add attachment → Upload** to attach the three files. Return to the case and select **Refresh**. In **Photographs**, use **Use Jira attachment** to match each file to its category. Leave the front elevation unassigned until after the first check.
 
 ## 5. Review and file the PDF
 

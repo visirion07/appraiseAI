@@ -1,7 +1,7 @@
 import { makeResolver } from '@forge/resolver';
 import { kvs } from '@forge/kvs';
 import { restoreReportChange, stageReportPart } from './report-transport.js';
-import { makeAtlassian } from './atlassian.js';
+import { makeForgeAtlassian } from './atlassian.js';
 import { makeService } from './service.js';
 import { store } from './store.js';
 import { readAgentContext } from './agent.js';
@@ -36,7 +36,7 @@ for (const method of methods)
       projectKey: ext.project?.key,
       issueId: ext.issue?.id ? String(ext.issue.id) : '',
     };
-    const service = makeService(makeAtlassian(), store);
+    const service = makeService(makeForgeAtlassian(), store);
     try {
       let input = payload || {};
       if (mailboxMethods.includes(method)) {
@@ -62,11 +62,11 @@ for (const method of methods)
   };
 export const handler = makeResolver(definitions);
 export async function agentContext(payload, context) {
-  const api = makeAtlassian();
+  const api = makeForgeAtlassian();
   return readAgentContext(payload, context, api, makeService(api, store));
 }
 async function automationCase(payload, context, method) {
-  const api = makeAtlassian();
+  const api = makeForgeAtlassian();
   const p = payload.payload || payload;
   const accountId = context?.accountId || (await api.currentAccountId());
   const key = jiraKey(p.issueKey);

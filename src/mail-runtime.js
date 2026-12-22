@@ -1,6 +1,6 @@
 import api, { webTrigger } from '@forge/api';
 import { kvs, Filter, FilterConditions, WhereConditions } from '@forge/kvs';
-import { makeAtlassian } from './atlassian.js';
+import { makeForgeAtlassian } from './atlassian.js';
 import { makeService } from './service.js';
 import { store } from './store.js';
 import { makeMailProvider } from './mail-provider.js';
@@ -72,8 +72,8 @@ function runtime() {
     jira,
     identity: makeRequestIdentity(store),
     directory: directory.list,
-    adminWorkspace: (ctx) => makeService(makeAtlassian(api.asUser()), store).workspace(ctx),
-    enroll: (fields) => makeService(makeAtlassian(api.asApp()), store).enrollMail(fields),
+    adminWorkspace: (ctx) => makeService(makeForgeAtlassian(api.asUser()), store).workspace(ctx),
+    enroll: (fields) => makeService(makeForgeAtlassian(api.asApp()), store).enrollMail(fields),
   });
 }
 export const mailboxResolver = (method, ctx, p) => runtime().resolve(method, ctx, p);

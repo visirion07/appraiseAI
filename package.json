@@ -18,6 +18,7 @@
     "build": "node scripts/build.mjs",
     "verify": "npm test && npm run build && node scripts/verify-manifest.mjs",
     "test:browser": "node --test test/browser/*.test.js",
+    "deploy:production": "npm run verify && APPRAISE_AUTOMATION_SUFFIX=' (Prod)' forge deploy -e production --non-interactive",
     "test:cloud": "node --test test/cloud/installation.test.js"
   },
   "dependencies": {
