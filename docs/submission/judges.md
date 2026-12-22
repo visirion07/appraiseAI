@@ -117,15 +117,15 @@ Save these three public sample JPEGs locally or use three distinct, non-sensitiv
 
 ## 7. Test Gmail intake (optional)
 
-**Codegeist testers can skip this step.** This installation uses [manual intake in step 4](#4-create-a-valuation-without-email). Live Gmail is not configured for this copy. To preview mailbox intake, use the [local simulation](#test-without-gmail-access). The example below applies only to a separately configured installation.
+**Gmail is optional.** You can complete the walkthrough with [manual intake in step 4](#4-create-a-valuation-without-email) or try the [local simulation](#test-without-gmail-access). To test live intake, use a separate Gmail account containing only fictional mail.
 
 ### Connect a test mailbox
 
-1. In **appraise.ai → Mailbox**, copy the **OAuth redirect URL**. Each Jira installation has its own [Forge callback URL](https://developer.atlassian.com/platform/forge/runtime-reference/web-trigger-api/). Privately send our team only that URL so we can register it on the production Google OAuth client. Never send passwords or tokens. **OAuth client configured** only confirms that Forge has the client credentials.
-2. Once the callback is registered, a project admin selects **Mailbox → Google Gmail → Connect mailbox**. Review the [privacy policy](https://visirion07.github.io/appraiseAI/privacy.html) and the Gmail read/modify permission. Authorize only a test account containing fictional mail.
-3. Return to Jira and select **Refresh mailbox status**. Confirm the mailbox is connected.
+1. As a Jira project admin, open **appraise.ai → Mailbox**, choose **Google Gmail** and select **Connect mailbox**. The current version handles the callback automatically. If Gmail asks you to register a redirect URL, ask your site admin to upgrade appraise.ai first.
+2. Select the test inbox in Google. Review the [privacy policy](https://visirion07.github.io/appraiseAI/privacy.html) and permissions before approving. Google grants read and modify access across the entire mailbox. Use a different inbox for each installation to avoid processing the same request twice.
+3. Return to Jira and select **Refresh mailbox status**. Confirm that the expected inbox is connected before tagging a message.
 
-The Google OAuth app is in production. Google may still show an [unverified app warning](https://support.google.com/cloud/answer/15549945?hl=en) or restrict sign-in for the Gmail permission. If registration is pending or access is blocked, continue with the manual case or the local simulation below.
+Google may show an [unverified app warning](https://support.google.com/cloud/answer/15549945?hl=en) or restrict sign-in. If access is blocked or you prefer to skip consent, continue with manual intake or the local simulation.
 
 ### Send a sample email
 
