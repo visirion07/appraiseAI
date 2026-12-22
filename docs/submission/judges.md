@@ -6,7 +6,7 @@ Walk one fictional valuation from a bank request to a filed PDF. Deliberately le
 
 ## 1. Install and set up one office
 
-1. Open the installation link in the submission, select your test site and install **appraise.ai** for **Jira**. Use a team-managed Kanban project with Task and Subtask, attachments enabled, and permission to create, edit, assign and transition work items. Make sure you can be assigned a Task.
+1. Open the installation link in the submission and select **Get app → Choose a site**. Select a test site you administer, review the permissions and click **Install**. Jira is required. Confluence is optional. Use a team-managed Kanban project with Task and Subtask, attachments enabled, and permission to create, edit, assign and transition work items. Make sure you can be assigned a Task.
 2. In the project's tab bar, select **Add to navigation → Apps → appraise.ai → Add to navigation**. Open **appraise.ai** and allow access if prompted. A new project opens **Configuration**.
 3. Use **Continue** through these screens, then select **Test and activate**.
 
@@ -65,6 +65,6 @@ Open **Report**. Read the draft, edit a paragraph and complete the four field ch
 ## Optional features and troubleshooting
 
 - **Knowledge Brain** shows the bundled field and report references. For your own fictional template, connect Confluence on the same site in **Atlassian Administration → Connected apps**. Publish a test page with headings and a paragraph such as `Required: Plot boundary material`. In **Configuration → Knowledge sources → Firm document formats**, add a **Field case document** with its numeric page ID and activate it. Give your account and the rule connection page access. Create a new case with a different reference to pick up the new version.
-- **Email intake** is optional and is not configured in the judging deployment. Use manual intake for this walkthrough.
+- **Email intake** is optional. The judging deployment has no mailbox provider credentials. To try a fictional inbox separately, download [the source ZIP](https://github.com/visirion07/appraiseAI/archive/refs/heads/main.zip), unzip it, and use Node.js 24 with npm in the folder containing `package.json`. Run `npm ci`, then `npm run dev -- --mail-demo`. Open the printed local URL and choose **Mailbox → Poll now**. Check **Summary** for imported work and poll again to see duplicate handling. This local preview simulates the mailbox, Jira and Rovo.
 - **Waiting for Rovo** after two minutes? Check the rule's audit log, its Labels condition, both actions and the reviewing officer's permissions. After fixing the rule, refresh and use **Retry case preparation** or **Retry drafting**. If **Use agent** is missing, check your site's Rovo and Automation access.
 - **Jira update pending** means a Jira operation needs attention. Check assignment, attachment and workflow permissions, then select **Retry Jira update** on the existing case. Reuse that case to avoid duplicate requests.

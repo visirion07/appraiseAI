@@ -14,6 +14,8 @@ Use fictional cases in a test Jira project when evaluating appraise.ai. You can 
 
 Atlassian hosts the app on Forge. Forge storage holds project configuration, case records, inspection versions, document content, filed reports and activity history. Jira holds work items, comments and original attachments. Jira permissions control access to Jira content, and app roles also control access to the case in appraise.ai. Material copied into the case can remain available to the authorized case team even if access to the original page later changes. A downloaded report is a separate copy controlled by the person who downloaded it.
 
+Appraise AI can use Forge app logs to troubleshoot failures when your site allows log access. For example, a failed mailbox poll can log the processing step, a general reason, HTTP status and code locations. Site administrators can review the logs and manage vendor access in Atlassian Administration.
+
 ## Optional mailbox access
 
 Where the provider is configured, an administrator can connect a Gmail or Microsoft 365 mailbox using OAuth. The provider grants read and modify permissions across that mailbox. The app uses the `ready-for-processing` label or category to select mail for intake and adds `processing` after recording the result. It uses provider APIs to read mailbox and message metadata, tagged conversations and supported files. A conversation may contain untagged material. The app selects tagged messages for import.
