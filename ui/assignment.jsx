@@ -8,7 +8,7 @@ export function Assignment({ ws, detail, run, change }) {
   const configured = Boolean(ws.config.dispatch?.profiles.length);
   const [territory, setTerritory] = useState(c.intake.territory || '');
   const [manualId, setManualId] = useState(null);
-  const [notes, setNotes] = useState(c.intake.notes);
+  const [notes, setNotes] = useState(c.brief.notes ?? c.intake.notes);
   const [load, setLoad] = useState(null);
   const [names, setNames] = useState(null);
   const [attempt, refreshAdvice] = useState(0);
@@ -59,17 +59,10 @@ export function Assignment({ ws, detail, run, change }) {
   );
   return (
     <section className="panel">
-      <h2>Confirm inspection brief</h2>
-      {c.casePreparation?.state === 'waiting' && (
-        <Notice>
-          Rovo is preparing the case document from the intake and the selected format.
-          {Date.now() - Date.parse(c.casePreparation.time) >= 120000 && (
-            <Button kind="link" onClick={() => change('retryCasePreparation')}>
-              Retry case preparation
-            </Button>
-          )}
-        </Notice>
-      )}
+      <h2>{c.assignmentRejection ? 'Returned to the office' : 'Field assignment'}</h2>
+      {c.assignmentRejection && <p>Rejection reason · {c.assignmentRejection.reason}</p>}
+      <Button kind="primary" disabled={!!c.pending || detail.drift}
+        onClick={() => change('readyForProcessing', { notes, territory })}>Mark ready for processing</Button>
       {c.casePreparation?.instructions && <p>{c.casePreparation.instructions}</p>}
       {(configured || c.intake.territory) && (
         <TerritoryInput

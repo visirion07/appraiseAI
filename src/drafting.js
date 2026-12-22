@@ -62,7 +62,7 @@ export function receiveCaseBrief(c, response, time) {
     'Rovo returned a brief for a different case.',
   );
   requireThat(
-    c.status === 'New request' && c.casePreparation.state === 'waiting',
+    c.casePreparation.state === 'waiting',
     'There is no pending case document.',
   );
   requireThat(

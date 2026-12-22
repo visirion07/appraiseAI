@@ -90,7 +90,7 @@ export function Inspection({ detail, ws, run, change, step, setStep, syncNotice 
   const aligned = !c.pending && !detail.drift;
   const activeVisit = ['Inspection in progress', 'Corrections required'].includes(c.phase);
   const awaitingStart = aligned && c.status === 'Assigned' && !c.accepted;
-  const editable = aligned && field && activeVisit && !c.accepted;
+  const editable = aligned && field && activeVisit && !c.accepted && c.casePreparation?.state !== 'waiting';
   const fieldName = detail.issue.assigneeName || 'The assigned field executive';
   const [form, setForm] = useState(c.form),
     [evidence, setEvidence] = useState(c.evidence),
@@ -290,9 +290,9 @@ export function Inspection({ detail, ws, run, change, step, setStep, syncNotice 
           )}
           {awaitingStart && field && (
             <details>
-              <summary>Return assignment to office</summary>
-              <Input label="Decline reason" value={reason} onChange={setReason} />
-              <Button onClick={() => change('decline', { reason })}>Decline assignment</Button>
+              <summary>Reject assignment</summary>
+              <Input label="Reason for rejection" value={reason} onChange={setReason} />
+              <Button disabled={!reason.trim()} onClick={() => change('decline', { reason })}>Return to office</Button>
             </details>
           )}
         </>

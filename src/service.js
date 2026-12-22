@@ -1,5 +1,5 @@
 import { recommendDispatch } from './dispatch.js';
-import { beforeAcceptance, canReplaceFailedAssignment, routeOffice } from './office-routing.js';
+import { beforeAcceptance, canReplaceFailedAssignment, dispatchReady } from './office-routing.js';
 import { readMailProvenance, readMailSummary } from './mail-intake.js';
 import { makeRequestIdentity } from './request-identity.js';
 import { randomInt, randomUUID } from 'node:crypto';
@@ -9,12 +9,15 @@ import { checkDraft, evaluate, acceptanceCriteria } from './checks.js';
 import { readGuidancePages, readSources } from './sources.js';
 import { renderReport } from './pdf.js';
 import { previewDownloads } from './report-download.js';
+import { isReportEdit } from './report-limits.js';
 import { normalizeFormats, pinFormats, readFormat } from './formats.js';
 import { envelope, caseTask, receiveCaseBrief, routeReport, reportOutline } from './drafting.js';
 import { skillKnowledge } from './knowledge.js';
 import { valuationDraft } from './valuation/draft.js';
 import {
   canReviewReport,
+  canEditReport,
+  isFieldReport,
   needsReportRequest,
   requestReport,
   draftingContext,
@@ -403,7 +406,7 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
       'An office user can request a recommendation on a new valuation.',
     );
     revision(record, p.revision);
-    requireThat(!record.data.routing, 'Verify the case document to assign an executive by office and coverage.');
+    requireThat(!record.data.routing, 'This case uses its office location and field coverage for assignment.');
     return {
       ...(await recommendDispatch(
         ws.config,
@@ -462,14 +465,15 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
       let rosterCheck;
       if (awaitingCase(next)) {
         receiveCaseBrief(next, inbox.data.response, inbox.data.time);
-        if (next.routing) {
+        if (next.routing && next.status === 'New request' && !next.routing.dispatchAttempted && !next.declines) {
           const roster = await store.read(configKey(issue.projectId));
           rosterCheck = officeRosterCheck(issue.projectId, roster.revision);
-          const event = routeOffice(next, roster.data, pickIndex);
+          const event = dispatchReady(next, roster.data, pickIndex);
           next.audit.push({ event, actor: 'Office routing', time: inbox.data.time });
-          next.pending = pending(next, roster.data, 'routeOffice');
+          next.pending = pending(next, roster.data, 'readyForProcessing');
         }
       } else receiveDraft(next, inbox.data.response, inbox.data.time);
+      next.pending ??= { kind: 'clearDraftLabel', token: null, until: 0 };
       try {
         await store.write(key, record.revision, next, undefined, usedInbox, rosterCheck);
       } catch (error) {
@@ -486,10 +490,17 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
     }
     return record;
   }
-  function requireJiraReportReview(ws, issue) {
+  function requireDraftStage(ws, issue, c) {
+    const preparingCase = awaitingCase(c);
+    const stageEligible = preparingCase
+      ? ['New request', 'Assigned'].includes(c.status) || c.phase === 'Inspection in progress'
+      : isFieldReport(c) || c.status === 'Report review';
     requireThat(
-      issue.statusId === ws.config.mapping['Report review'],
-      'Jira must reach Report review before Rovo can draft the report.',
+      stageEligible && issue.statusId === ws.config.mapping[c.status],
+      'Jira must reach ' +
+        c.status +
+        ' before Rovo can prepare the ' +
+        (preparingCase ? 'case document.' : 'report.'),
     );
   }
   async function reportAgentInput(ctx, p) {
@@ -498,7 +509,7 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
       record && canReviewReport(record.data, ws.roles, ws.actor),
       'The Rovo connection requires an office reviewer for this case.',
     );
-    requireJiraReportReview(ws, issue);
+    requireDraftStage(ws, issue, record.data);
     await requireFormatAccess(record.data, true);
     return draftingContext(record.data);
   }
@@ -510,6 +521,7 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
       'A Rovo office reviewer connection is required.',
     );
     const c = record.data;
+    requireDraftStage(ws, issue, c);
     await requireFormatAccess(c, !awaitingCase(c));
     const sources = await pack(ws, c);
     const knowledge = {
@@ -521,10 +533,6 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
       history: sources.history,
     };
     if (awaitingCase(c)) {
-      requireThat(
-        c.status === 'New request' && issue.statusId === ws.config.mapping['New request'],
-        'Jira must be in New request to prepare a case document.',
-      );
       let reportTarget = null;
       if (c.reportFormat) {
         try {
@@ -540,7 +548,6 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
       }
       return { ...caseTask(c), knowledge, reportTarget };
     }
-    requireJiraReportReview(ws, issue);
     const context = draftingContext(c);
     const working = valuationDraft(
       c,
@@ -647,7 +654,7 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
     const c = record.data;
     // Assignment clears the intake trigger. A delayed case callback cannot clear the report trigger.
     if (forCase && c.casePreparation.state === 'ready') {
-      if (c.pending?.kind === 'routeOffice' && (!c.pending.token || c.pending.until <= now().getTime()))
+      if (['routeOffice', 'readyForProcessing', 'clearDraftLabel'].includes(c.pending?.kind) && (!c.pending.token || c.pending.until <= now().getTime()))
         await syncRecord(issue, record);
       return;
     }
@@ -656,15 +663,9 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
         reference === c.key + '/v' + c.accepted,
         'Rovo returned a draft for a different case or inspection.',
       );
-      if (!awaitingDraft(c)) await api.clearDraftLabel(issue.id);
       return;
     }
-    if (forCase)
-      requireThat(
-        issue.statusId === ws.config.mapping['New request'],
-        'Jira must be in New request to prepare a case document.',
-      );
-    else requireJiraReportReview(ws, issue);
+    requireDraftStage(ws, issue, c);
     await requireFormatAccess(c, !forCase);
     const time = now().toISOString();
     if (forCase) receiveCaseBrief(structuredClone(c), p.response, time);
@@ -674,9 +675,7 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
     } catch (error) {
       if (!error.message.includes('Another update')) throw error;
     }
-    const result = await adoptDraft(issue, await store.read(caseKey(issue)));
-    if (!forCase && !result.data.pending && !awaitingDraft(result.data))
-      await api.clearDraftLabel(issue.id);
+    await adoptDraft(issue, await store.read(caseKey(issue)));
   }
   async function syncRecord(issue, rec) {
     const key = caseKey(issue);
@@ -722,13 +721,11 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
         requireThat(t?.key, 'The linked correction has no Jira issue key.');
         await api.finishCorrection(issue, t);
       }
-      await api.align(issue, job, data);
+      if (job.kind === 'clearDraftLabel') await api.clearDraftLabel(issue.id);
+      else await api.align(issue, job, data);
       delete data.pending;
       await write();
-      if (awaitingDraft(data)) {
-        const result = await adoptDraft(issue, { revision: rev, data });
-        if (!awaitingCase(data) && !awaitingDraft(result.data)) await api.clearDraftLabel(issue.id);
-      }
+      if (awaitingDraft(data)) await adoptDraft(issue, { revision: rev, data });
       return true;
     } catch (error) {
       if (data.pending) {
@@ -740,6 +737,12 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
       return false;
     }
   }
+  async function rankedLegacyCandidates(config, territory) {
+    if (!config.dispatch?.profiles.length) return;
+    const { recommendedId, candidates } = await recommendDispatch(config, territory, now(), api.workload);
+    const ids = candidates.map((person) => person.accountId);
+    return recommendedId ? [recommendedId, ...ids.filter((id) => id !== recommendedId)] : ids;
+  }
   async function prepareEnrollment(config, issue, intake, owner, actor, fromMail) {
     requireThat(issue.typeId === config.workType, 'Choose the configured valuation work type.');
     const time = now().toISOString();
@@ -748,6 +751,9 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
       data.mailIntake = true;
       data.audit[0] = { actor, time, event: 'Valuation opened from incoming email' };
     }
+    const rankedCandidates = data.routing ? undefined : await rankedLegacyCandidates(config, data.intake.territory);
+    const event = dispatchReady(data, config, pickIndex, { rankedCandidates });
+    data.audit.push({ event, actor, time });
     Object.assign(data, await pinFormats(api, config.formats, data.intake));
     data.casePreparation = {
       state: 'waiting',
@@ -755,7 +761,7 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
       time,
       questions: [],
     };
-    data.pending = pending(data, config);
+    data.pending = pending(data, config, 'readyForProcessing');
     return data;
   }
   async function enroll(ctx, p) {
@@ -763,8 +769,7 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
     requireThat(ws.roles.office, 'An office user opens valuation cases.');
     async function existingEnrollment(saved) {
       if (
-        saved?.data.status === 'New request' &&
-        !saved.data.fieldOwner &&
+        saved && (saved.data.pending?.kind === 'readyForProcessing' || saved.data.status === 'New request') &&
         saved.data.casePreparation?.state === 'waiting' &&
         saved.data.pending &&
         (!saved.data.pending.token || saved.data.pending.until <= now().getTime())
@@ -791,6 +796,7 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
       intake: data.intake,
       data,
       receiptGuard: mail?.guard,
+      rosterRevision: ws.configRevision,
     });
     requireThat(registered.state === 'enrolled', registered.reason);
     if (registered.existing) return existingEnrollment(await store.read(caseKey(issue)));
@@ -830,8 +836,8 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
       if (
         existing.data.pending &&
         existing.data.mailIntake &&
-        !existing.data.fieldOwner &&
-        existing.data.status === 'New request'
+        (existing.data.pending.kind === 'readyForProcessing' || existing.data.status === 'New request') &&
+        awaitingCase(existing.data)
       ) {
         await checkConnection();
         requireThat(await syncRecord(issue, existing), 'Retry the pending Jira mail enrollment.');
@@ -861,6 +867,7 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
       isActive,
       automatic: true,
       receiptGuard: mail.guard,
+      rosterRevision: cfg.revision,
     });
     if (registered.state === 'pending') throw Error(registered.reason);
     if (registered.state !== 'enrolled') return { triageReason: registered.reason };
@@ -929,8 +936,11 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
       'Jira changed outside the case. Reconcile Jira before continuing.',
     );
     const sources = await pack(ws, c);
-    if (['saveReport', 'submitReport'].includes(p.command)) {
-      requireThat(canReviewReport(c, ws.roles, ws.actor), 'An office reviewer is required.');
+    if (isReportEdit(p.command)) {
+      requireThat(
+        canEditReport(c, ws.roles, ws.actor),
+        'The assigned field executive or office reviewer is required at this stage.',
+      );
     }
     if (p.command === 'assign')
       requireThat(
@@ -956,8 +966,9 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
     }
     if (p.command === 'retryCasePreparation') {
       requireThat(
-        (canReviewReport(c, ws.roles, ws.actor) || (c.routing && ws.roles.office)) && awaitingCase(c) && c.status === 'New request',
-        'Only the assigned office can retry a pending field case document.',
+        awaitingCase(c) &&
+          (canReviewReport(c, ws.roles, ws.actor) || (c.routing && ws.roles.office) || (ws.roles.field && c.fieldOwner === ws.actor)),
+        'Only the responsible office or field executive can retry a pending field case document.',
       );
       requireThat(
         now().getTime() - Date.parse(c.casePreparation.time) >= 120000,
@@ -968,7 +979,11 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
       await store.write(caseKey(issue), record.revision, c);
       return syncRecord(issue, { revision: record.revision + 1, data: c });
     }
+    const rankedCandidates = p.command === 'readyForProcessing' && !c.routing && ws.roles.office
+      ? await rankedLegacyCandidates(ws.config, p.args?.territory ?? c.intake.territory)
+      : undefined;
     const next = applyCommand(c, p.command, p.args || {}, {
+      rankedCandidates,
       ...ws,
       pickIndex,
       time: now().toISOString(),
@@ -981,13 +996,14 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
       replacingAssignment ||
       next.status !== c.status ||
       ownerOf(next) !== ownerOf(c) ||
+      (next.reportRequest?.state === 'waiting' && c.reportRequest?.state !== 'waiting') ||
       ['requestChanges', 'resolveCorrection', 'retryDraft'].includes(p.command);
     if (doSync) {
       next.pending = pending(next, ws.config, p.command);
       if (p.command === 'resolveCorrection') next.pending.number = p.args.number;
     }
     let artifact;
-    if (p.command === 'saveReport' || p.command === 'submitReport') {
+    if (isReportEdit(p.command)) {
       const r = next.reports.at(-1);
       if (r.document) embeddedExhibits(next, r, r.document);
     }
@@ -1000,21 +1016,21 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
       };
     }
     await store.write(caseKey(issue), record.revision, next, artifact, undefined,
-      beforeAcceptance(c) ? officeRosterCheck(ws.projectId, ws.configRevision) : undefined);
+      beforeAcceptance(c) || ['readyForProcessing', 'sendForReview', 'decline'].includes(p.command) ? officeRosterCheck(ws.projectId, ws.configRevision) : undefined);
     if (doSync) await syncRecord(issue, { revision: record.revision + 1, data: next });
     return true;
   }
   async function authorizeReportParts(ctx, p) {
     const { ws, issue, record } = await access(ctx, p, true, true);
     requireThat(
-      record && canReviewReport(record.data, ws.roles, ws.actor),
-      'An assigned office reviewer is required to save a report.',
+      record && canEditReport(record.data, ws.roles, ws.actor),
+      'The assigned field executive or office reviewer is required to save a report.',
     );
     revision(record, p.revision);
     const c = record.data;
     requireThat(
-      c.status === 'Report review' && !c.pending && c.reportRequest?.state !== 'waiting',
-      'Open the active Report review draft before saving.',
+      !c.pending && c.reportRequest?.state !== 'waiting',
+      'Open the active report draft before saving.',
     );
     requireThat(
       issue.statusId === ws.config.mapping[c.status] && issue.assignee === ownerOf(c),
@@ -1038,8 +1054,9 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
     const field =
       ws.roles.field &&
       c.fieldOwner === ws.actor &&
+      !awaitingCase(c) &&
       ['Inspection in progress', 'Corrections required'].includes(c.phase);
-    const report = canReviewReport(c, ws.roles, ws.actor) && c.status === 'Report review';
+    const report = canEditReport(c, ws.roles, ws.actor);
     requireThat(field || report, 'File upload is unavailable at this stage.');
     requireThat(field || p.mime === 'application/pdf', 'Choose a PDF for the report.');
     return true;

@@ -1,16 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { call } from 'appraise-host';
-import { caseFieldPrompts } from '../src/field-handoff.js';
 import { canReplaceFailedAssignment } from '../src/office-routing.js';
 import { Button, Input, Notice, personLabel, personLabels } from './shared.jsx';
 import { TerritoryInput } from './dispatch-settings.jsx';
 
-export function RoutedAssignment({ ws, detail, change, openDocument }) {
+export function RoutedAssignment({ ws, detail, change }) {
   const c = detail.record.data;
-  const { verified, officeName } = c.routing;
-  const ready = c.casePreparation?.state === 'ready';
+  const { officeName } = c.routing;
+  const rejected = c.phase === 'Assignment rejected';
+  const legacyUnassigned = c.status === 'New request' && !c.routing.dispatchAttempted;
   const [names, setNames] = useState(null);
-  const [confirm, setConfirm] = useState(false);
+  const [notes, setNotes] = useState(c.brief.notes ?? c.intake.notes);
   const [manual, setManual] = useState('');
   const [location, setLocation] = useState({
     postalCode: c.intake.postalCode || '',
@@ -18,7 +18,7 @@ export function RoutedAssignment({ ws, detail, change, openDocument }) {
     coordinates: c.intake.coordinates || '',
   });
   useEffect(() => {
-    if (!ready) return;
+    if (rejected) return;
     let active = true;
     call('people', { roster: 'routing', issueId: c.issueId })
       .catch(() => [])
@@ -28,44 +28,52 @@ export function RoutedAssignment({ ws, detail, change, openDocument }) {
     return () => {
       active = false;
     };
-  }, [ready, c.issueId, ws.configRevision]);
-
-  if (!ready)
-    return (
-      <section className="panel">
-        <h2>Office verification</h2>
-        <Notice>
-          Rovo is preparing the case document. It will go to an in-office employee when ready.
-        </Notice>
-        {ws.roles.office && Date.now() - Date.parse(c.casePreparation?.time) >= 120000 && (
-          <Button onClick={() => change('retryCasePreparation')}>Retry case preparation</Button>
-        )}
-      </section>
-    );
+  }, [rejected, c.issueId, ws.configRevision]);
 
   const locked = !!(c.pending || detail.drift);
   const overrideLocked = locked && !canReplaceFailedAssignment(c, ws.config, detail.issue);
-  const options = [
+  const options = (field) => [
     { value: '', label: 'Choose an employee' },
     ...ws.config.locations.flatMap((o) =>
       o.employees
-        .filter((p) => (verified ? p.role !== 'office' : p.role !== 'field'))
+        .filter((p) => (field ? p.role !== 'office' : p.role !== 'field'))
         .map((p) => ({
           value: p.accountId,
           label: personLabel(names, p.accountId) + ' · ' + o.name,
         })),
     ),
   ];
-  const prompts = caseFieldPrompts(c);
+  const [desk, setDesk] = useState('');
   return (
     <section className="panel">
-      <h2>{verified ? 'Field assignment' : 'Office verification'}</h2>
+      <h2>{rejected ? 'Returned to the office' : 'Field assignment'}</h2>
       {officeName && (
         <p>
-          <b>{officeName}</b> · Office verifier: {personLabel(names, c.officeOwner)}
+          <b>{officeName}</b> · Responsible office employee: {personLabel(names, c.officeOwner)}
         </p>
       )}
-      {verified ? (
+      {rejected || legacyUnassigned ? (
+        <>
+          {c.assignmentRejection && <p>Rejection reason · {c.assignmentRejection.reason}</p>}
+          {ws.roles.office && (
+            <>
+              <Input
+                label="Instructions for the visit"
+                value={notes}
+                onChange={setNotes}
+                multiline
+              />
+              <Button
+                kind="primary"
+                disabled={locked}
+                onClick={() => change('readyForProcessing', { notes })}
+              >
+                Mark ready for processing
+              </Button>
+            </>
+          )}
+        </>
+      ) : (
         <>
           {c.fieldOwner ? (
             <p>
@@ -73,13 +81,16 @@ export function RoutedAssignment({ ws, detail, change, openDocument }) {
             </p>
           ) : (
             <Notice warn>
-              No field executive in {officeName} covers this property. Choose an executive manually.
+              {officeName
+                ? 'No field executive at this office covers this property.'
+                : 'No single office matches this property.'}{' '}
+              Correct the location or select a field executive.
             </Notice>
           )}
           <Input
             label="Override field executive"
             value={manual}
-            options={options}
+            options={options(true)}
             onChange={setManual}
           />
           <Button
@@ -88,75 +99,43 @@ export function RoutedAssignment({ ws, detail, change, openDocument }) {
           >
             Override field assignment
           </Button>
-        </>
-      ) : (
-        <>
-          {!officeName && (
-            <Notice warn>
-              No single office matches this property. Update its location or choose an office
-              verifier.
-            </Notice>
-          )}
-          <p>{c.casePreparation.instructions}</p>
-          {prompts.length > 0 && (
-            <ul>
-              {prompts.map((p) => (
-                <li key={p.key}>{p.label}</li>
-              ))}
-            </ul>
-          )}
-          <Button kind="link" onClick={openDocument}>
-            Open case document
-          </Button>
-          {c.officeOwner === ws.actor && (
-            <>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={confirm}
-                  onChange={(e) => setConfirm(e.target.checked)}
+          {!c.fieldOwner && (
+            <details open={!officeName || undefined}>
+              <summary>Change office routing</summary>
+              <div className="grid">
+                <Input
+                  label="Property PIN / ZIP code"
+                  value={location.postalCode}
+                  onChange={(postalCode) => setLocation({ ...location, postalCode })}
                 />
-                I verified the case document
-              </label>
-              <Button
-                kind="primary"
-                disabled={locked || !confirm}
-                onClick={() => change('assign', { confirm })}
-              >
-                Verify and assign
+                <TerritoryInput
+                  config={ws.config}
+                  value={location.territory}
+                  onChange={(territory) => setLocation({ ...location, territory })}
+                />
+                <Input
+                  label="Property coordinates"
+                  value={location.coordinates}
+                  onChange={(coordinates) => setLocation({ ...location, coordinates })}
+                />
+              </div>
+              <Button disabled={overrideLocked} onClick={() => change('routeOffice', location)}>
+                Route by property location
               </Button>
-            </>
+              <Input
+                label="Responsible office employee"
+                value={desk}
+                options={options(false)}
+                onChange={setDesk}
+              />
+              <Button
+                disabled={overrideLocked || !desk}
+                onClick={() => change('routeOffice', { ...location, accountId: desk })}
+              >
+                Use selected office
+              </Button>
+            </details>
           )}
-          <details open={!officeName || undefined}>
-            <summary>Change office routing</summary>
-            <div className="grid">
-              <Input
-                label="Property PIN / ZIP code"
-                value={location.postalCode}
-                onChange={(postalCode) => setLocation({ ...location, postalCode })}
-              />
-              <TerritoryInput
-                config={ws.config}
-                value={location.territory}
-                onChange={(territory) => setLocation({ ...location, territory })}
-              />
-              <Input
-                label="Property coordinates"
-                value={location.coordinates}
-                onChange={(coordinates) => setLocation({ ...location, coordinates })}
-              />
-            </div>
-            <Button disabled={overrideLocked} onClick={() => change('routeOffice', location)}>
-              Route by property location
-            </Button>
-            <Input label="Office verifier" value={manual} options={options} onChange={setManual} />
-            <Button
-              disabled={overrideLocked || !manual}
-              onClick={() => change('routeOffice', { ...location, accountId: manual })}
-            >
-              Assign office verifier
-            </Button>
-          </details>
         </>
       )}
     </section>

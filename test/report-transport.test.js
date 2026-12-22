@@ -54,7 +54,7 @@ test('small edits and unrelated actions keep their usual request, large Unicode 
     other = { issueId: '42', command: 'start' };
   await sendReportChange(api.invoke, 'change', small);
   await sendReportChange(api.invoke, 'change', other);
-  const large = save('मंजिल ₹12 — plot reviewed. '.repeat(14500));
+  const large = save('मंजिल ₹12 — plot reviewed. '.repeat(14500), 'sendForReview');
   assert.ok(Buffer.byteLength(JSON.stringify(large)) > 500000);
   await sendReportChange(api.invoke, 'change', large);
   assert.equal(api.calls[0].payload, small);
@@ -203,5 +203,15 @@ test('part staging checks officer assignment, actual Jira stage, accepted inspec
   await assert.rejects(
     service('office').authorizeReportParts(actor('office'), args),
     /Jira|reconcile/i,
+  );
+  active.status = 'Data collection';
+  active.phase = 'Field report';
+  row.assignee = active.fieldOwner;
+  await site.store.write(key, args.revision, active);
+  const fieldArgs = { ...args, revision: args.revision + 1 };
+  assert.equal(await service('field').authorizeReportParts(actor('field'), fieldArgs), true);
+  await assert.rejects(
+    service('office').authorizeReportParts(actor('office'), fieldArgs),
+    /assigned/,
   );
 });

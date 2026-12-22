@@ -1,12 +1,19 @@
 import {
-  clean, required, requireThat, territoryName, UNITS, FIELD_GROUPS, FIELD_OPTIONS,
+  clean,
+  required,
+  requireThat,
+  territoryName,
+  officeAssignee,
+  UNITS,
+  FIELD_GROUPS,
+  FIELD_OPTIONS,
 } from './model.js';
 import { checkDraft, evaluate, recordChecks, readyForAcceptance } from './checks.js';
 
-import { canReviewReport, requestReport, updateOfficerReport } from './report.js';
+import { canEditReport, isFieldReport, requestReport, updateReport } from './report.js';
 import { normalizeHandoff } from './field-handoff.js';
 import { caseDocumentPlan } from './knowledge.js';
-import { correctRoute, overrideField, verifyAndDispatch } from './office-routing.js';
+import { correctRoute, dispatchReady, overrideField } from './office-routing.js';
 
 const textFields = Object.keys(Object.assign({}, ...Object.values(FIELD_GROUPS)));
 const decisions = [
@@ -36,6 +43,10 @@ function stage(c, status, phase = '') {
 function writableField(c, e) {
   allowed(e.roles.field && c.fieldOwner === e.actor);
   requireThat(!c.accepted, 'The accepted case document is locked.');
+  requireThat(
+    c.casePreparation?.state !== 'waiting',
+    'Wait for the prepared case document before entering field data.',
+  );
   requireThat(
     ['Inspection in progress', 'Corrections required'].includes(c.phase),
     'The field document is editable during data collection.',
@@ -128,9 +139,10 @@ function exactReport(c, p) {
 }
 export function ownerOf(c) {
   return c.status === 'Assigned' ||
+    isFieldReport(c) ||
     ['Inspection in progress', 'Corrections required'].includes(c.phase)
     ? c.fieldOwner
-    : c.officeOwner;
+    : c.reviewOwner || c.officeOwner;
 }
 export function applyCommand(current, command, p, e) {
   requireThat(e.actor, 'Sign in to continue.');
@@ -146,37 +158,46 @@ export function applyCommand(current, command, p, e) {
       allowed(Object.values(e.roles).some(Boolean));
       event = overrideField(c, p.accountId, e);
       break;
-    case 'assign':
-      if (c.routing) {
-        event = verifyAndDispatch(c, p, e);
+    case 'readyForProcessing':
+    case 'assign': {
+      allowed(e.roles.office);
+      at(c, 'New request', 'Assignment rejected');
+      c.brief.notes = clean(p.notes ?? c.brief.notes ?? c.intake.notes);
+      if (p.territory !== undefined) c.intake.territory = territoryName(p.territory);
+      if (command === 'readyForProcessing' || c.routing) {
+        event = dispatchReady(c, e.config, e.pickIndex, { rankedCandidates: e.rankedCandidates });
         break;
       }
-      allowed(e.roles.office);
-      at(c, 'New request');
       requireThat(e.config.fieldTeam.includes(p.accountId), 'Choose a configured field executive.');
-      if (p.territory !== undefined) c.intake.territory = territoryName(p.territory);
       c.fieldOwner = p.accountId;
       c.escalated = false;
-      c.brief.notes = clean(p.notes || c.intake.notes);
+      delete c.assignmentRejection;
       stage(c, 'Assigned');
       event = 'Inspection brief confirmed and assigned to ' + c.fieldOwner;
       if (p.dispatchMode === 'recommended') event += ' · Dispatch recommendation accepted';
       else if (p.dispatchMode === 'manual') event += ' · Manual office selection';
       if (c.intake.territory) event += ' · ' + c.intake.territory;
       break;
+    }
     case 'decline':
       allowed(e.roles.field && c.fieldOwner === e.actor);
       at(c, 'Assigned');
       c.declines++;
       c.escalated = c.declines >= 3;
+      c.assignmentRejection = {
+        actor: e.actor,
+        time: e.time,
+        reason: required(p.reason, 'a reason'),
+      };
+      c.officeOwner = officeAssignee(c, e.config);
       c.fieldOwner = null;
-      if (c.routing) c.routing.verified = null;
       c.appointment = '';
-      stage(c, 'New request');
+      stage(c, 'New request', 'Assignment rejected');
       event =
-        (c.escalated ? 'Escalated to office after decline' : 'Assignment declined') +
+        'Assignment rejected and returned to ' +
+        c.officeOwner +
         ' · ' +
-        required(p.reason, 'a reason');
+        c.assignmentRejection.reason;
       break;
     case 'appointment':
       allowed(e.roles.field && c.fieldOwner === e.actor);
@@ -264,8 +285,8 @@ export function applyCommand(current, command, p, e) {
         event = 'Checked case document v' + version + ' returned to the office correction';
       } else {
         c.accepted = version;
-        requestReport(c, e.time);
-        event = 'Checked case document v' + version + ' submitted and locked';
+        requestReport(c, e.time, true);
+        event = 'Checked case document v' + version + ' locked for field report preparation';
       }
       break;
     }
@@ -336,24 +357,25 @@ export function applyCommand(current, command, p, e) {
         'Required evidence, current checks and correction decisions must pass.',
       );
       c.accepted = c.checks.version;
-      requestReport(c, e.time);
+      requestReport(c, e.time, e.config.fieldTeam.includes(c.fieldOwner));
       event = 'Case document v' + c.accepted + ' accepted';
       break;
     case 'retryDraft':
-      allowed(canReviewReport(c, e.roles, e.actor));
-      at(c, 'Report review');
+      allowed(canEditReport(c, e.roles, e.actor));
+      at(c, 'Field report', 'Report review');
       requireThat(c.reportRequest?.state === 'waiting', 'There is no outstanding report request.');
       requireThat(
         Date.parse(e.time) - Date.parse(c.reportRequest.time) >= 120000,
         'Rovo is preparing the report. Give the current request two minutes.',
       );
       c.reportRequest.time = e.time;
-      event = 'Officer retried the Rovo draft request';
+      event = 'Retried the Rovo draft request';
       break;
     case 'saveReport':
+    case 'sendForReview':
     case 'submitReport':
-      if (command === 'submitReport' && c.reports.length) reportGate(c, e);
-      event = updateOfficerReport(c, p, e, command === 'submitReport');
+      if (command !== 'saveReport' && c.reports.length) reportGate(c, e);
+      event = updateReport(c, p, e, command);
       break;
     case 'reopen':
       throw new Error('The accepted case document is locked.');

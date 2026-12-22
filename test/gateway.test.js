@@ -279,11 +279,11 @@ test('Rovo uses authenticated context for access, reads the selected case, and l
   const data = await readAgentContext({ context: { jira: { issueId: native.id } } }, ctx, api, svc);
   assert.equal(data.caseKey, native.key);
   assert.equal((await svc.detail(ctx, { issueId: native.id })).record.revision, rev);
-  const unassigned = f.api('field');
+  const unassigned = f.api('other');
   await assert.rejects(
     readAgentContext(
       { issueKey: native.key, accountId: 'admin' },
-      { accountId: 'field' },
+      { accountId: 'other' },
       unassigned,
       makeService(unassigned, f.store),
     ),
@@ -313,7 +313,7 @@ test('Rovo resolves a missing caller from the signed-in Jira session and ignores
     (await readAgentContext(request, {}, office, makeService(office, f.store))).caseKey,
     native.key,
   );
-  const field = asActor('field');
+  const field = asActor('other');
   await assert.rejects(
     readAgentContext(request, {}, field, makeService(field, f.store)),
     /not assigned/,

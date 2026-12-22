@@ -92,5 +92,7 @@ test('an existing correction retains its history and requires both a data check 
     { number: 1, reason: 'Boundary verified' },
     env('office'),
   );
-  assert.equal(applyCommand(c, 'accept', {}, env('office')).accepted, 2);
+  const accepted = applyCommand(c, 'accept', {}, env('office'));
+  assert.equal(accepted.accepted, 2);
+  assert.equal(accepted.phase, 'Field report');
 });

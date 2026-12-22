@@ -58,6 +58,7 @@ export async function seedFirmDemo(site) {
     effectiveDate: '2026-12-14',
     due: '2026-12-18',
     scope: 'Plot 42 and both floors of its independent dwelling.',
+    notes: 'Verify the terrace and the first-floor extension.',
   };
   const issue = site.createIssue('Juniper · ' + intake.address, '7'),
     scope = { issueId: issue.id };
@@ -93,10 +94,6 @@ export async function seedFirmDemo(site) {
         label: 'Which floor accounts for the area discrepancy?',
       },
     ],
-  });
-  await command('office', 'assign', {
-    confirm: true,
-    notes: 'Verify the terrace and the first-floor extension.',
   });
   await command('field', 'start');
   async function upload(path, mime) {
@@ -221,6 +218,12 @@ export async function seedFirmDemo(site) {
     sections: Object.fromEntries(
       Object.entries(sections).filter(([section]) => sectionNames.has(section)),
     ),
+  });
+  const report = (await field.detail(account('field'), scope)).record.data.reports.at(-1);
+  await command('field', 'sendForReview', {
+    version: report.version,
+    document: report.document,
+    checks: report.checks.map(() => true),
   });
   return issue.id;
 }

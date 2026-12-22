@@ -148,13 +148,14 @@ export function Intake({ ws, issue, mail, run, onOpen }) {
           )}
         </div>
         {created && <Notice>Using the existing Jira work item for this request.</Notice>}
+        <p>Marking this request ready assigns it to a field executive.</p>
         <div className="actions">
           <Button
             kind="primary"
             onClick={create}
             disabled={Boolean(mail) && mail.state !== 'triage'}
           >
-            {created ? 'Open valuation on this issue' : 'Create Jira work item'}
+            Mark ready for processing
           </Button>
         </div>
       </section>

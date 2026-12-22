@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fixture } from '../scripts/fixture.js';
-import { normalizeConfig, normalizeIntake } from '../src/model.js';
+import { normalizeConfig, normalizeIntake, officeAssignee } from '../src/model.js';
 import { closestOffice, eligibleField } from '../src/office-routing.js';
 import { makeService } from '../src/service.js';
 import { config, intake } from './fixtures.js';
@@ -35,7 +35,7 @@ const body = {
   questions: [{ section: 'Visit', label: 'Where is the main entrance?' }],
 };
 
-async function open(property = { postalCode: '03001' }, options = {}) {
+async function open(property = { postalCode: '03001' }, options = {}, initialApi) {
   const site = fixture();
   const draws = [];
   function service(actor, api = site.api(actor)) {
@@ -57,7 +57,8 @@ async function open(property = { postalCode: '03001' }, options = {}) {
   const issue = site.createIssue('Office routing');
   const scope = { issueId: issue.id };
   const read = () => site.store.read('case:20:' + issue.id);
-  await service('office').enroll(ctx('office'), { ...scope, intake: { ...intake, ...property } });
+  const payload = { ...scope, intake: { ...intake, ...property } };
+  await service('office', initialApi?.(site.api('office'))).enroll(ctx('office'), payload);
   const reply = (svc = service('office')) =>
     svc.receiveAgentReport(ctx('office'), {
       ...scope,
@@ -71,7 +72,7 @@ async function open(property = { postalCode: '03001' }, options = {}) {
       args,
     });
   }
-  return { site, issue, scope, service, draws, read, reply, act };
+  return { site, issue, scope, service, draws, read, reply, act, payload };
 }
 
 test('office onboarding validates unique locations and staff, field coverage and desk roles, and derives both rosters', async () => {
@@ -144,40 +145,21 @@ test('physical distance, exact PINs, whole localities and unresolved ties select
   );
 });
 
-test('Rovo routes once to a random desk or dual-role employee, whose verification automatically assigns a covered field employee', async () => {
+test('ready intake dispatches once to a covered field employee and the brief does not reassign it', async () => {
   const f = await open();
-  assert.equal(f.issue.assignee, null);
-  assert.equal((await f.read()).data.officeOwner, null);
-  assert.deepEqual(f.draws, []);
-  assert.equal(
-    (await f.service('office').draftingTask(ctx('office'), f.scope)).task,
-    'case-document',
-  );
-  await assert.rejects(f.act('office', 'assign', { confirm: true }), /preparing/);
-  await f.reply();
-  const ready = await f.read();
-  assert.equal(ready.data.routing.officeId, 'w');
-  assert.equal(ready.data.officeOwner, 'dual');
-  assert.equal(f.issue.assignee, 'dual');
-  assert.deepEqual(f.draws, [2]);
-  await f.reply();
-  assert.equal((await f.read()).revision, ready.revision);
-  for (const actor of ['office', 'admin', 'field'])
-    await assert.rejects(f.act(actor, 'assign', { confirm: true }), /assigned in-office/);
-  await assert.rejects(f.act('dual', 'assign', {}), /Confirm/);
-  await assert.rejects(
-    f.act('field', 'overrideField', { accountId: 'remote' }),
-    /after verification/,
-  );
-  await f.act('dual', 'assign', { confirm: true, accountId: 'remote' });
-  const assigned = (await f.read()).data;
-  assert.deepEqual(assigned.routing.verified, { actor: 'dual', time: at.toISOString() });
-  assert.equal(assigned.fieldOwner, 'field');
+  const data = (await f.read()).data;
+  assert.equal(data.routing.officeId, 'w');
+  assert.ok(['office', 'dual'].includes(data.officeOwner));
+  assert.equal(data.fieldOwner, 'field');
+  assert.equal(data.casePreparation.state, 'waiting');
   assert.equal(f.issue.assignee, 'field');
   assert.equal(f.issue.statusId, config.mapping.Assigned);
-  assert.deepEqual(f.draws, [2, 2]);
+  assert.equal((await f.service('office').draftingTask(ctx('office'), f.scope)).task, 'case-document');
   await f.reply();
-  assert.deepEqual(f.draws, [2, 2]);
+  const ready = await f.read();
+  await f.reply();
+  assert.equal((await f.read()).revision, ready.revision);
+  assert.deepEqual(f.draws, [2]);
   await f.act('field', 'appointment', { appointment: 'Monday at 9' });
   await assert.rejects(f.act('outsider', 'overrideField', { accountId: 'remote' }), /not assigned/);
   await assert.rejects(f.act('other', 'overrideField', { accountId: 'office' }), /field or dual/);
@@ -195,34 +177,30 @@ test('Rovo routes once to a random desk or dual-role employee, whose verificatio
   assert.equal(f.issue.assignee, 'remote');
 });
 
-test('ambiguous or uncovered locations stay actionable, and a declined visit returns to its office verifier', async () => {
+test('ambiguous and uncovered locations can be corrected or overridden; rejection goes back to the matching office', async () => {
   const f = await open({ territory: 'Unmapped' });
   await f.reply();
-  assert.equal(f.issue.assignee, null);
+  assert.equal((await f.read()).data.fieldOwner, null);
   assert.deepEqual(f.draws, []);
-  await f.act('other', 'routeOffice', { postalCode: '04002' });
-  assert.equal(f.issue.assignee, 'east-desk');
   await assert.rejects(f.act('other', 'routeOffice', { accountId: 'field' }), /in-office/);
   await f.act('review', 'routeOffice', { accountId: 'office', postalCode: '09999' });
   assert.equal(f.issue.assignee, 'office');
-  await f.act('office', 'assign', { confirm: true });
-  const verified = (await f.read()).data;
-  assert.equal(verified.status, 'New request');
-  assert.ok(verified.routing.verified);
-  assert.equal(verified.fieldOwner, null);
+  assert.equal((await f.read()).data.status, 'New request');
+  await f.act('other', 'routeOffice', { postalCode: '04002' });
+  assert.equal(f.issue.assignee, 'remote');
   await f.act('remote', 'overrideField', { accountId: 'dual' });
   await f.act('dual', 'decline', { reason: 'Unavailable for this visit' });
-  assert.equal(f.issue.assignee, 'office');
-  assert.equal((await f.read()).data.routing.verified, null);
-  await f.act('office', 'routeOffice', { postalCode: '03001' });
-  await f.act('office', 'assign', { confirm: true });
-  assert.equal(f.issue.assignee, 'field');
+  assert.equal(f.issue.assignee, 'east-desk');
+  const returned = (await f.read()).data;
+  assert.equal(returned.assignmentRejection.reason, 'Unavailable for this visit');
+  assert.equal(returned.fieldOwner, null);
+  await f.act('east-desk', 'readyForProcessing');
+  assert.equal(f.issue.assignee, 'remote');
 });
 
 test('an override racing acceptance at the same revision can change the Jira owner only before the visit starts', async () => {
   const f = await open();
   await f.reply();
-  await f.act('dual', 'assign', { confirm: true });
   const { revision } = await f.read();
   const [accept, override] = await Promise.allSettled([
     f.act('field', 'start', {}, revision),
@@ -241,36 +219,25 @@ test('an override racing acceptance at the same revision can change the Jira own
   }
 });
 
-test('a failed Jira write after Rovo persists the selected owner and a replay reconciles the same choice', async () => {
-  const f = await open();
-  const api = f.site.api('office');
-  api.align = async () => {
-    throw Error('Jira unavailable');
-  };
-  await f.reply(f.service('office', api));
-  const pending = (await f.read()).data;
-  assert.equal(pending.pending.owner, 'dual');
-  assert.equal(f.issue.assignee, null);
-  await f.reply();
-  assert.equal(f.issue.assignee, 'dual');
-  assert.equal((await f.read()).data.pending, undefined);
-  assert.deepEqual(f.draws, [2]);
-  assert.equal((await f.read()).data.audit.filter((a) => a.event.includes('routed to')).length, 1);
+const failAlignment = (api) => ({
+  ...api,
+  align: async () => { throw Error('Jira cannot assign this employee'); },
 });
 
-test('a colleague can replace a failed Jira assignment while the field visit is still unaccepted', async () => {
-  const f = await open();
-  await f.reply();
-  const api = f.site.api('dual');
-  api.align = async () => {
-    throw Error('The selected account cannot be assigned in Jira');
-  };
-  await f.service('dual', api).change(ctx('dual'), {
-    ...f.scope,
-    revision: (await f.read()).revision,
-    command: 'assign',
-    args: { confirm: true },
-  });
+test('an enrollment retry reconciles the original automatic choice after a failed Jira write', async () => {
+  const f = await open(undefined, {}, failAlignment);
+  const pending = (await f.read()).data;
+  assert.equal(pending.pending.owner, 'field');
+  assert.equal(f.issue.assignee, 'office');
+  await f.service('office').enroll(ctx('office'), f.payload);
+  assert.equal(f.issue.assignee, 'field');
+  assert.equal((await f.read()).data.pending, undefined);
+  assert.deepEqual(f.draws, [2]);
+  assert.equal((await f.read()).data.audit.filter((a) => a.event.includes('automatically assigned')).length, 1);
+});
+
+test('a colleague can replace a failed automatic assignment before acceptance', async () => {
+  const f = await open(undefined, {}, failAlignment);
   assert.equal((await f.read()).data.pending.owner, 'field');
   await f.act('other', 'overrideField', { accountId: 'remote' });
   assert.equal(f.issue.assignee, 'remote');
@@ -278,9 +245,11 @@ test('a colleague can replace a failed Jira assignment while the field visit is 
   assert.equal(f.issue.statusId, config.mapping.Assigned);
 });
 
-test('a roster edit during verification leaves the brief available and the next click selects from the updated coverage', async () => {
+test('a roster edit while redispatching a returned case cancels the stale selection', async () => {
   const f = await open();
   await f.reply();
+  await f.act('field', 'decline', { reason: 'Unavailable' });
+  const desk = f.issue.assignee;
   const write = f.site.store.write;
   let changed = false;
   f.site.store.write = async (...args) => {
@@ -300,15 +269,49 @@ test('a roster edit during verification leaves the brief available and the next 
     }
     return write(...args);
   };
-  await assert.rejects(f.act('dual', 'assign', { confirm: true }), /Another update/);
-  assert.equal((await f.read()).data.routing.verified, null);
-  assert.equal(f.issue.assignee, 'dual');
-  await f.act('dual', 'assign', { confirm: true });
+  await assert.rejects(f.act(desk, 'readyForProcessing'), /Another update/);
+  assert.equal((await f.read()).data.phase, 'Assignment rejected');
+  assert.equal(f.issue.assignee, desk);
+  await f.act(desk, 'readyForProcessing');
   assert.equal((await f.read()).data.fieldOwner, 'dual');
   assert.equal(f.issue.statusId, config.mapping.Assigned);
 });
 
-test('an early Rovo callback waits for Jira enrollment before publishing its chosen office', async () => {
+test('a concurrent roster change cannot enroll a new valuation with the superseded field assignee', async () => {
+  const f = await open();
+  const row = f.site.createIssue('New East intake');
+  const payload = {
+    issueId: row.id,
+    intake: { ...intake, address: '11 East Street', propertyId: 'East / 11', postalCode: '04002' },
+  };
+  const commit = f.site.store.commitRequestClaims;
+  let changed = false;
+  f.site.store.commitRequestClaims = async (writes, enrollment) => {
+    if (enrollment && !changed) {
+      changed = true;
+      const current = await f.site.store.read('config:20');
+      const updated = { ...east, employees: [employee('east-desk', 'office'), employee('new-field', 'field', '04002')] };
+      await f.service('admin').configure(ctx('admin'), {
+        revision: current.revision, config: { ...current.data, locations: [west, updated] },
+      });
+    }
+    return commit(writes, enrollment);
+  };
+  await assert.rejects(f.service('office').enroll(ctx('office'), payload), /roster changed/);
+  assert.ok(!(await f.site.store.read('case:20:' + row.id)));
+  await f.service('office').enroll(ctx('office'), payload);
+  assert.equal(row.assignee, 'new-field');
+});
+
+test('completed field reports return to a reviewer at the property office', () => {
+  const roster = normalizeConfig({ ...config, locations, reviewers: ['dual', 'east-desk'] }, meta);
+  const c = { issueId: '24', fieldOwner: 'field', officeOwner: 'office', routing: { officeId: west.id } };
+  assert.equal(officeAssignee(c, roster, true), 'dual');
+  assert.equal(officeAssignee({ ...c, fieldOwner: 'dual' }, roster, true), 'office');
+  assert.equal(officeAssignee({ ...c, routing: { officeId: east.id } }, roster, true), 'east-desk');
+});
+
+test('an early Rovo brief waits for Jira enrollment and preserves the field assignment', async () => {
   const f = await open();
   const native = f.site.createIssue('Second intake');
   const scope = { issueId: native.id };
@@ -323,7 +326,7 @@ test('an early Rovo callback waits for Jira enrollment before publishing its cho
       ...scope,
       response: native.key + '/case-v1\n' + JSON.stringify(body),
     });
-    assert.equal(native.assignee, null);
+    assert.equal(native.assignee, 'remote');
   };
   await f.service('office', api).enroll(ctx('office'), {
     ...scope,
@@ -337,9 +340,11 @@ test('an early Rovo callback waits for Jira enrollment before publishing its cho
   });
   const { record } = await f.service('office').detail(ctx('office'), scope);
   assert.equal(record.data.routing.officeId, 'e');
-  assert.equal(native.assignee, 'east-desk');
+  assert.equal(native.assignee, 'remote');
+  assert.equal(record.data.officeOwner, 'east-desk');
+  assert.equal(record.data.casePreparation.state, 'ready');
   assert.equal(record.data.pending, undefined);
-  assert.deepEqual(f.draws, [1]);
+  assert.deepEqual(f.draws, [2, 1]);
 });
 
 test('the issue-level Jira edit permission applies to both automatic dispatch and a manual override', async () => {
@@ -355,8 +360,7 @@ test('the issue-level Jira edit permission applies to both automatic dispatch an
       command,
       args,
     });
-  await assert.rejects(change('assign', { confirm: true }), /edit permission/);
-  await f.act('dual', 'assign', { confirm: true });
+  await assert.rejects(readonly.enroll(ctx('dual'), f.payload), /edit permission/);
   await assert.rejects(change('overrideField', { accountId: 'remote' }), /edit permission/);
   assert.equal(f.issue.assignee, 'field');
 });
@@ -378,13 +382,6 @@ test('activating office locations leaves an already-open inspection on its origi
   });
   const ready = (await office.detail(ctx('office'), scope)).record;
   assert.equal(ready.data.routing, undefined);
-  assert.equal(existing.assignee, 'office');
-  await office.change(ctx('office'), {
-    ...scope,
-    revision: ready.revision,
-    command: 'assign',
-    args: { accountId: 'field' },
-  });
   assert.equal(existing.assignee, 'field');
 });
 

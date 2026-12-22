@@ -17,7 +17,7 @@ function stopServer(server) {
 }
 
 test(
-  'a field executive checks and submits one inspection, then the officer edits and submits its PDF and closes the case',
+  'automatic assignment supports rejection, field completion of both documents and office review through filing',
   { timeout: 120000 },
   async (t) => {
     const { server, url } = await startPreview();
@@ -88,11 +88,23 @@ test(
     ));
     await go('Use fictional request');
     assert.equal(await address.evaluate((el) => el.matches(':placeholder-shown')), false);
-    assert.equal(await page.getByLabel('Historical Jira issue key').inputValue(), '');
-    await page.getByLabel('Historical Jira issue key').fill('VAL-19');
-    await go('Create Jira work item');
-    await page.getByLabel('I verified the case document').check();
-    await go('Verify and assign');
+    const priorValuation = page.getByLabel('Historical Jira issue key');
+    assert.equal(await priorValuation.inputValue(), '');
+    await priorValuation.fill('VAL-19');
+    await go('Mark ready for processing');
+    await page.locator('.summaryline').getByText('Assigned', { exact: true }).waitFor();
+    await act('field');
+    await fieldPanel();
+    await page.getByText('Reject assignment', { exact: true }).click();
+    await page.getByLabel('Reason for rejection').fill('Unable to attend on this date.');
+    await go('Return to office');
+    await page.getByText('Assignment rejected. The office has received your reason.').waitFor();
+    assert.equal(await page.getByRole('alert').count(), 0);
+    await act('office');
+    await go('Review queue');
+    await go('VAL-24');
+    await page.getByText(/Rejection reason.*Unable to attend/).waitFor();
+    await go('Mark ready for processing');
     await act('field');
     await page.setViewportSize({ width: 390, height: 844 });
     await fieldPanel();
@@ -218,7 +230,7 @@ test(
     assert.equal(await button('Submit').count(), 0);
     await go('Check data');
     await t.test(
-      'submitting in a Forge issue panel refreshes the native Jira status',
+      'field submission opens the report and sending it for review refreshes the native Jira ticket',
       async (subtest) => {
         const built = await bundle();
         const ticket = await browser.newPage();
@@ -245,6 +257,11 @@ test(
         const status = ticket.locator('#ticket-status');
         await ticket.exposeFunction('testForgeBridge', async (method, args) => {
           if (method === 'invoke') {
+            if (args.functionKey === 'change' && args.payload.command === 'sendForReview') {
+              const result = await rpc('change', args.payload);
+              assert.equal(result.ok, true);
+              return { ok: false, message: 'The office handoff response was lost.' };
+            }
             if (args.functionKey !== 'change' || args.payload.command !== 'submit')
               return rpc(args.functionKey, args.payload);
             await submitRequest;
@@ -281,12 +298,25 @@ test(
         } finally {
           finishSubmit();
         }
-        await status.filter({ hasText: 'Report review' }).waitFor();
         await panel.getByRole('status').filter({ hasText: 'Case document v1 submitted' }).waitFor();
         await panel.locator('.content[aria-busy="false"]').waitFor();
         assert.equal(await panel.getByRole('alert').count(), 0);
         assert.equal(await button('Submit', panel).count(), 0);
+        assert.equal(refreshes, 0);
+        const working = panel.getByRole('textbox', { name: 'Report working document' });
+        await working.locator('h1').first().click();
+        await ticket.keyboard.press('End');
+        await ticket.keyboard.type(' - completed on site');
+        await button('Save draft', panel).click();
+        await panel.locator('.content[aria-busy="false"]').waitFor();
+        assert.equal(await button('Send to office for review', panel).isDisabled(), true);
+        for (const box of await panel.locator('fieldset input[type=checkbox]').all()) await box.check();
+        await button('Send to office for review', panel).click();
+        await status.filter({ hasText: 'Report review' }).waitFor();
+        await panel.locator('.content[aria-busy="false"]').waitFor();
         assert.equal(refreshes, 1);
+        assert.equal(await working.count(), 0);
+        assert.equal(await panel.getByRole('alert').count(), 0);
 
         rejectRefresh = true;
         await button('Refresh', panel).click();
@@ -305,6 +335,7 @@ test(
     await go('Review queue');
     await go('VAL-24');
     const editor=page.getByRole('textbox',{name:'Report working document'});
+    assert.match(await editor.innerText(), /completed on site/);
     assert.match(await editor.innerText(), /1450/);
     assert.ok(await editor.locator('table').count()>0);
     assert.equal(await button('Submit report').isDisabled(), true);

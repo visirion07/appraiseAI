@@ -70,13 +70,6 @@ test('the field team sees its case copy while raw formats, agent guidance and re
       '\n' +
       JSON.stringify({ instructions: 'Verify the site.', questions: [] }),
   });
-  const { record } = await office.detail(account('office'), scope);
-  await office.change(account('office'), {
-    ...scope,
-    revision: record.revision,
-    command: 'assign',
-    args: { accountId: 'field' },
-  });
   canRead.set('field/72', false);
   const before = (await field.detail(account('field'), scope)).record.data;
   assert.match(JSON.stringify(before.caseFormat.document), /Roof access/);

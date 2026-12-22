@@ -219,6 +219,7 @@ export function makeRequestIdentity(store) {
       reservation,
       automatic,
       receiptGuard,
+      rosterRevision,
     },
   ) {
     validate(projectId, owner, issueId, issueKey);
@@ -335,6 +336,8 @@ export function makeRequestIdentity(store) {
           return { key: k, expected: buckets[i]?.revision || 0, data: { owners: [...owners] } };
         });
         writes.push({ key, expected: own?.revision || 0, data: next });
+        if (mode === 'enroll' && rosterRevision !== undefined)
+          writes.push({ key: 'config:' + projectId, expected: rosterRevision, checkOnly: true });
         if (receiptGuard)
           writes.push({ key: receiptGuard.key, expected: receiptGuard.expected, checkOnly: true });
         await active(isActive);
@@ -350,6 +353,9 @@ export function makeRequestIdentity(store) {
             throw Error(
               'The email screening decision changed. Refresh the ticket before opening a valuation.',
             );
+          if (mode === 'enroll' && rosterRevision !== undefined &&
+              (await store.read('config:' + projectId))?.revision !== rosterRevision)
+            throw Error('The office roster changed. Refresh before assigning this case.');
           continue;
         }
       }

@@ -1,12 +1,29 @@
-import { required, requireThat, REPORT_CHECKS } from './model.js';
+import {
+  required,
+  requireThat,
+  REPORT_CHECKS,
+  FIELD_REPORT_CHECKS,
+  officeAssignee,
+} from './model.js';
 import { envelope, receiveReportSections, routeReport } from './drafting.js';
-import { normalizeReportDocument, reportDocumentText } from './report-document.js';
+import { fieldReportGap, normalizeReportDocument, reportDocumentText } from './report-document.js';
 
 export const DRAFT_LABEL = 'appraise-rovo-requested';
 export const DRAFT_AGENT = 'Appraisal Report Agent';
 
 export function canReviewReport(c, roles, actor) {
-  return roles.review || (roles.office && c.officeOwner === actor);
+  return roles.review || (roles.office && (c.officeOwner === actor || c.reviewOwner === actor));
+}
+export function isFieldReport(c) {
+  return c.status === 'Data collection' && c.phase === 'Field report';
+}
+export function canEditReport(c, roles, actor) {
+  if (isFieldReport(c)) return roles.field && actor === c.fieldOwner;
+  return (
+    c.status === 'Report review' &&
+    canReviewReport(c, roles, actor) &&
+    (!c.reviewOwner || c.reviewOwner === actor)
+  );
 }
 export function needsReportRequest(c) {
   return (
@@ -17,16 +34,16 @@ export function needsReportRequest(c) {
       c.status === 'Report rejected')
   );
 }
-export function requestReport(c, time) {
-  c.status = 'Report review';
-  c.phase = '';
+export function requestReport(c, time, forField = false) {
+  c.status = forField ? 'Data collection' : 'Report review';
+  c.phase = forField ? 'Field report' : '';
   c.reportRequest = { submission: c.accepted, state: 'waiting', time };
 }
 export function draftingContext(c) {
   const snapshot = c.submissions.find((item) => item.version === c.accepted);
   requireThat(
     snapshot &&
-      c.status === 'Report review' &&
+      (isFieldReport(c) || c.status === 'Report review') &&
       c.reportRequest?.state === 'waiting' &&
       c.reportRequest.submission === c.accepted,
     'This case has no outstanding Rovo draft request.',
@@ -69,7 +86,7 @@ export function receiveDraft(c, response, time) {
     basis,
     conclusions,
     originalConclusions: conclusions,
-    checks: REPORT_CHECKS.map(() => false),
+    checks: (isFieldReport(c) ? FIELD_REPORT_CHECKS : REPORT_CHECKS).map(() => false),
     actor: DRAFT_AGENT,
     origin: 'rovo',
     time,
@@ -85,15 +102,36 @@ export function receiveDraft(c, response, time) {
     time,
   });
 }
-export function updateOfficerReport(c, p, e, submit) {
-  requireThat(canReviewReport(c, e.roles, e.actor), 'An office reviewer is required.');
-  requireThat(c.status === 'Report review', 'Report editing is unavailable at this stage.');
+export function updateReport(c, p, e, command) {
+  const field = isFieldReport(c);
+  requireThat(
+    field || c.status === 'Report review',
+    'Report editing is unavailable at this stage.',
+  );
+  requireThat(
+    canEditReport(c, e.roles, e.actor),
+    field
+      ? 'Only the assigned field executive can complete this report.'
+      : 'The assigned office reviewer is required.',
+  );
+  const handoff = command === 'sendForReview';
+  const submit = command === 'submitReport';
+  requireThat(!handoff || field, 'Only a field report can be sent for office review.');
+  requireThat(
+    !submit || !field,
+    'Send the completed report to the office for review before filing.',
+  );
   const latest = c.reports.at(-1);
   requireThat(
-    latest && !latest.rejection && latest.version === p.version && latest.submission === c.accepted,
+    c.reportRequest?.state !== 'waiting' &&
+      latest &&
+      !latest.rejection &&
+      latest.version === p.version &&
+      latest.submission === c.accepted,
     'Refresh and select the current report draft version.',
   );
   const document = p.document ? normalizeReportDocument(p.document) : null;
+  requireThat(!field || document, 'Open the Report tab to complete the full working document.');
   requireThat(
     document || !latest.documentEdited,
     'Open the current Report tab to edit the full working document.',
@@ -104,12 +142,16 @@ export function updateOfficerReport(c, p, e, submit) {
   requireThat(conclusions.trim(), 'The report working document is empty.');
   requireThat(
     Array.isArray(p.checks) &&
-      p.checks.length === REPORT_CHECKS.length &&
+      p.checks.length === (field ? FIELD_REPORT_CHECKS : REPORT_CHECKS).length &&
       p.checks.every((v) => typeof v === 'boolean'),
     'Review all checklist items.',
   );
-  if (submit)
+  if (submit || handoff)
     requireThat(p.checks.every(Boolean), 'Complete the report checklist before submitting.');
+  if (handoff) {
+    const gap = fieldReportGap(document);
+    requireThat(!gap, gap);
+  }
   // Existing PDF versions retain their original bytes when an officer revises a legacy draft.
   let r = latest;
   if (!r.editable) {
@@ -148,7 +190,24 @@ export function updateOfficerReport(c, p, e, submit) {
     }
   }
   Object.assign(r, { conclusions, checks: [...p.checks], editedBy: e.actor, editedAt: e.time });
-  if (!submit) return 'Officer saved edits to report v' + r.version;
+  if (handoff) {
+    r.fieldCompletion = { actor: e.actor, time: e.time, checks: r.checks };
+    r.checks = REPORT_CHECKS.map(() => false);
+    c.reviewOwner = officeAssignee(c, e.config, true);
+    c.status = 'Report review';
+    c.phase = '';
+    return (
+      'Completed case document v' +
+      c.accepted +
+      ' and report v' +
+      r.version +
+      ' sent to ' +
+      c.reviewOwner +
+      ' for office review'
+    );
+  }
+  if (!submit)
+    return (field ? 'Field executive' : 'Officer') + ' saved edits to report v' + r.version;
   r.editable = false;
   r.submittedBy = e.actor;
   r.submittedAt = e.time;

@@ -47,20 +47,29 @@ async function setup({ prepare = true, formats = [] } = {}) {
     });
   return { site, api, svc, row };
 }
-test('enrollment requests a skill-based case document before dispatch; replay cannot change the brief', async () => {
+test('marking intake ready assigns the case immediately and a brief replay preserves the accepted assignment', async () => {
   const { site, svc, row } = await setup({ prepare: false });
   const scope = { issueId: row.id };
   const initial = await svc.detail(ctx('office'), scope);
   assert.equal(initial.record.data.casePreparation.state, 'waiting');
   assert.ok(row.labels.includes('appraise-rovo-requested'));
+  assert.equal(initial.record.data.status, 'Assigned');
+  assert.equal(row.assignee, 'field');
+  const field = makeService(site.api('field'), site.store);
+  await field.change(ctx('field'), {
+    ...scope,
+    revision: initial.record.revision,
+    command: 'start',
+  });
+  const started = await field.detail(ctx('field'), scope);
   await assert.rejects(
-    svc.change(ctx('office'), {
+    field.change(ctx('field'), {
       ...scope,
-      command: 'assign',
-      revision: initial.record.revision,
-      args: { accountId: 'field' },
+      revision: started.record.revision,
+      command: 'checkData',
+      args: { form, evidence: [] },
     }),
-    /case document/i,
+    /prepared case document/,
   );
   const task = await svc.draftingTask(ctx('office'), scope);
   assert.equal(task.task, 'case-document');
@@ -88,12 +97,8 @@ test('enrollment requests a skill-based case document before dispatch; replay ca
       .length,
     1,
   );
-  await svc.change(ctx('office'), {
-    ...scope,
-    command: 'assign',
-    revision: ready.revision,
-    args: { accountId: 'field' },
-  });
+  assert.equal(ready.data.phase, 'Inspection in progress');
+  assert.equal(row.assignee, 'field');
   assert.equal(site.issues.get(row.id).labels.includes('appraise-rovo-requested'), false);
 });
 test('a firm’s published case and report formats govern intake, field checks, Rovo, the officer draft and the filed PDF', async () => {
@@ -136,6 +141,7 @@ test('a firm’s published case and report formats govern intake, field checks, 
     revision: 1,
     config: {
       ...config,
+      reviewers: ['valuer'],
       formats: [
         { kind: 'case', pageId: '601' },
         { kind: 'report', pageId: '602', requester: intake.bank },
@@ -157,11 +163,10 @@ test('a firm’s published case and report formats govern intake, field checks, 
       JSON.stringify({ instructions: 'Record site access.', questions: [] }),
   });
   const change = async (who, action, args = {}) => {
-    const svc = who === 'field' ? field : office;
+    const svc = service(who);
     const { record } = await svc.detail(ctx(who), scope);
     return svc.change(ctx(who), { ...scope, revision: record.revision, command: action, args });
   };
-  await change('office', 'assign', { accountId: 'field' });
   reportPrivate = true;
   await change('field', 'start');
   const evidence = site.sampleEvidence(issue.id, true);
@@ -192,7 +197,33 @@ test('a firm’s published case and report formats govern intake, field checks, 
       '\n' +
       JSON.stringify({ sections: { 'Firm opinion': 'Physical measurement reconciled.' } }),
   });
-  const rendered = (await office.detail(ctx('office'), scope)).record.data.reports[0].document;
+  const rendered = (await field.detail(ctx('field'), scope)).record.data.reports[0].document;
+  const fieldCopy = structuredClone(rendered);
+  fieldCopy.content.push(p('Field executive verified the gate on site.'));
+  const completion = { version: 1, document: fieldCopy, checks: [true, true, true, true] };
+  await assert.rejects(change('office', 'submitReport', completion), /assigned/i);
+  await assert.rejects(change('field', 'submitReport', completion), /office for review/i);
+  await change('field', 'saveReport', completion);
+  assert.equal(issue.assignee, 'field');
+  const fieldRecord = (await field.detail(ctx('field'), scope)).record;
+  const handoff = {
+    ...scope,
+    revision: fieldRecord.revision,
+    command: 'sendForReview',
+    args: completion,
+  };
+  const attempts = await Promise.allSettled([
+    field.change(ctx('field'), handoff),
+    field.change(ctx('field'), handoff),
+  ]);
+  assert.equal(attempts.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.equal(issue.assignee, 'valuer');
+  const received = (await office.detail(ctx('office'), scope)).record.data;
+  assert.equal(received.status, 'Report review');
+  assert.equal(received.approval, null);
+  assert.match(JSON.stringify(received.reports[0].document), /verified the gate on site/);
+  assert.deepEqual(received.reports[0].checks, [false, false, false, false]);
+  assert.equal(received.reports[0].fieldCompletion.actor, 'field');
   assert.match(JSON.stringify(rendered), /4 metres/);
   assert.match(JSON.stringify(rendered), /Example owner/);
   assert.match(JSON.stringify(rendered), /Physical measurement reconciled/);
@@ -214,8 +245,9 @@ test('a firm’s published case and report formats govern intake, field checks, 
   };
   const args = { version: 1, document: edited, checks: [true, true, true, true] };
   await assert.rejects(change('field', 'saveReport', args), /reviewer|role/i);
+  await assert.rejects(change('office', 'submitReport', args), /reviewer/i);
   await assert.rejects(
-    change('office', 'saveReport', {
+    change('valuer', 'saveReport', {
       ...args,
       document: {
         type: 'doc',
@@ -227,24 +259,23 @@ test('a firm’s published case and report formats govern intake, field checks, 
     }),
     /accepted inspection/i,
   );
-  await change('office', 'saveReport', args);
+  await change('valuer', 'saveReport', args);
   const saved = (await office.detail(ctx('office'), scope)).record.data.reports[0].document;
   assert.deepEqual(saved.content[1].content[0].marks, [{ type: 'strong' }]);
-  await change('office', 'submitReport', args);
+  await change('valuer', 'submitReport', args);
   const file = await office.reportFile(ctx('office'), { ...scope, version: 1 });
   const content = await pdfText(file.base64);
   assert.match(content, /Officer-adopted heading/);
   assert.match(content, /reviewed figure is pending/);
   assert.doesNotMatch(content, /Firm opinion|Physical measurement reconciled/);
 });
-async function collect(site, svc, row) {
+async function collect(site, row) {
   const scope = { issueId: row.id };
   async function change(actor, command, args = {}) {
     const service = makeService(site.api(actor), site.store);
     const { record } = await service.detail(ctx(actor), scope);
     await service.change(ctx(actor), { ...scope, revision: record.revision, command, args });
   }
-  await change('office', 'assign', { accountId: 'field' });
   await change('field', 'start');
   await change('field', 'checkData', { form, evidence: site.sampleEvidence(row.id, true) });
   await change('field', 'submit');
@@ -252,7 +283,7 @@ async function collect(site, svc, row) {
 }
 test('automation saves one draft across competing callbacks and retains the officer’s final PDF', async () => {
   const { site, svc, row } = await setup();
-  const { change, scope, key } = await collect(site, svc, row);
+  const { change, scope, key } = await collect(site, row);
   assert.ok(row.labels.includes('appraise-rovo-requested'));
   await svc.receiveAgentReport(ctx('office'), {
     ...scope,
@@ -286,12 +317,12 @@ test('automation saves one draft across competing callbacks and retains the offi
   for (const method of ['reportAgentInput', 'receiveAgentReport']) {
     await assert.rejects(svc[method](ctx('field'), payload), /reviewer/);
   }
-  row.statusId = config.mapping['Data collection'];
+  row.statusId = config.mapping['Report review'];
   for (const method of ['reportAgentInput', 'receiveAgentReport']) {
-    await assert.rejects(svc[method](ctx('office'), payload), /Jira.*Report review/);
+    await assert.rejects(svc[method](ctx('office'), payload), /Jira.*Data collection/);
   }
   assert.equal((await site.store.read(key)).data.reports.length, 0);
-  row.statusId = config.mapping['Report review'];
+  row.statusId = config.mapping['Data collection'];
   await assert.rejects(
     svc.receiveAgentReport(ctx('office'), { ...scope, response: 'VAL-22/v1\nWrong case' }),
     /different/,
@@ -299,22 +330,30 @@ test('automation saves one draft across competing callbacks and retains the offi
   await Promise.all([1, 2].map(() => svc.receiveAgentReport(ctx('office'), payload)));
   assert.equal((await site.store.read(key)).data.reports.length, 1);
   assert.ok(!row.labels.includes('appraise-rovo-requested'));
+  const paragraph = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const report = (await site.store.read(key)).data.reports[0];
+  const checks = [true, true, true, true];
+  await change('field', 'sendForReview', { version: 1, document: report.document, checks });
+  const amended = (text) => ({
+    ...report.document,
+    content: [paragraph(text), ...report.document.content],
+  });
   const edits = {
     version: 1,
-    conclusions: 'A surveyed extension accounts for the difference.',
-    checks: [true, true, true, true],
+    document: amended('A surveyed extension accounts for the difference.'),
+    checks,
   };
   await change('office', 'saveReport', edits);
   await svc.receiveAgentReport(ctx('office'), {
     ...scope,
     response: request.draftReference + '\nA delayed model response.',
   });
-  assert.equal((await site.store.read(key)).data.reports[0].conclusions, edits.conclusions);
+  assert.match((await site.store.read(key)).data.reports[0].conclusions, /^A surveyed extension/);
   const preview = await svc.reportFile(ctx('office'), { ...scope, version: 1 });
   assert.match(preview.name, /-draft\.pdf$/);
   await change('office', 'submitReport', {
     ...edits,
-    conclusions: 'Final officer narrative with all exhibits verified.',
+    document: amended('Final officer narrative with all exhibits verified.'),
   });
   const final = await svc.reportFile(ctx('office'), { ...scope, version: 1 });
   assert.equal(final.name, row.key + '-v1.pdf');
@@ -324,14 +363,14 @@ test('automation saves one draft across competing callbacks and retains the offi
   const text = await pdfText(final.base64);
   assert.match(text, /Final officer narrative with all exhibits verified/);
   assert.doesNotMatch(text, /A delayed model response/);
-  assert.equal(
+  assert.match(
     (await site.store.read(key)).data.reports[0].conclusions,
-    'Final officer narrative with all exhibits verified.',
+    /^Final officer narrative/,
   );
 });
 test('acceptance migrates once from Ready for report, including a response received during the Jira write', async () => {
   const { site, svc, row, api } = await setup();
-  const { scope, key } = await collect(site, svc, row);
+  const { scope, key } = await collect(site, row);
   const old = await site.store.read(key);
   old.data.status = 'Data collection';
   old.data.phase = 'Ready for report';
@@ -366,7 +405,7 @@ test('project mismatch and inaccessible issues are rejected before exposing case
     /another Jira project/,
   );
   await assert.rejects(
-    makeService(site.api('field'), site.store).detail(ctx('field'), { issueId: row.id }),
+    makeService(site.api('other'), site.store).detail(ctx('other'), { issueId: row.id }),
     /not assigned/,
   );
   await assert.rejects(
@@ -389,18 +428,27 @@ test('client roles cannot grant configuration or intake privileges', async () =>
 test('stale commands lose the revision race without a second Jira mutation', async () => {
   const { svc, row } = await setup();
   const r = (await svc.detail(ctx('office'), { issueId: row.id })).record;
+  const field = ctx('field');
   const cmd = {
     issueId: row.id,
     revision: r.revision,
-    command: 'assign',
-    args: { accountId: 'field' },
+    command: 'decline',
+    args: { reason: 'Outside my territory' },
   };
-  const results = await Promise.allSettled([
-    svc.change(ctx('office'), cmd),
-    svc.change(ctx('office'), cmd),
-  ]);
+  const results = await Promise.allSettled([svc.change(field, cmd), svc.change(field, cmd)]);
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
-  assert.equal(row.assignee, 'field');
+  assert.equal(row.assignee, 'office');
+  const returned = await svc.detail(ctx('office'), { issueId: row.id });
+  assert.equal(returned.record.data.phase, 'Assignment rejected');
+  assert.equal(returned.record.data.assignmentRejection.reason, 'Outside my territory');
+  await assert.rejects(svc.detail(field, { issueId: row.id }), /not assigned/);
+  await svc.change(ctx('office'), {
+    issueId: row.id,
+    revision: returned.record.revision,
+    command: 'readyForProcessing',
+  });
+  assert.equal(row.assignee, 'other');
+  assert.equal(row.statusId, config.mapping.Assigned);
 });
 
 test('a saved pass survives refresh, a missing original invalidates it, and competing submits lock just one document', async () => {
@@ -412,7 +460,6 @@ test('a saved pass survives refresh, a missing original invalidates it, and comp
     const { record } = await service.detail(actor, issue);
     await service.change(actor, { ...issue, revision: record.revision, command, args });
   }
-  await act(svc, ctx('office'), 'assign', { accountId: 'field' });
   await act(field, scope, 'start');
   const evidence = site.sampleEvidence(row.id, true);
   await act(field, scope, 'checkData', { form, evidence });
@@ -436,7 +483,8 @@ test('a saved pass survives refresh, a missing original invalidates it, and comp
   const final = await svc.detail(ctx('office'), issue);
   assert.equal(final.record.data.accepted, 1);
   assert.equal(final.record.data.submissions.length, 1);
-  assert.equal(row.assignee, 'office');
+  assert.equal(row.assignee, 'field');
+  assert.equal(final.record.data.phase, 'Field report');
   await assert.rejects(act(field, scope, 'submit'), /locked/i);
 });
 test('failed Jira updates remain pending, survive refresh, then reconcile without reapplying the domain command', async () => {
@@ -446,11 +494,11 @@ test('failed Jira updates remain pending, survive refresh, then reconcile withou
   api.align = async () => {
     throw Error('No Jira transition');
   };
-  await svc.change(ctx('office'), {
+  await svc.change(ctx('field'), {
     issueId: row.id,
     revision: (await get()).revision,
-    command: 'assign',
-    args: { accountId: 'field' },
+    command: 'decline',
+    args: { reason: 'Off shift' },
   });
   let r = await get();
   assert.match(r.data.pending.error, /No Jira transition/);
@@ -467,7 +515,7 @@ test('failed Jira updates remain pending, survive refresh, then reconcile withou
   await svc.change(ctx('office'), { issueId: row.id, revision: r.revision, command: 'sync' });
   r = await get();
   assert.equal(r.data.pending, undefined);
-  assert.equal(r.data.audit.filter((a) => a.event.startsWith('Inspection brief')).length, 1);
+  assert.equal(r.data.audit.filter((a) => a.event.startsWith('Assignment rejected')).length, 1);
 });
 test('a changed Jira assignee requires reconciliation; other field users cannot read the roster of cases', async () => {
   const { svc, site, row } = await setup();
@@ -484,7 +532,7 @@ test('a changed Jira assignee requires reconciliation; other field users cannot 
     /changed outside/,
   );
   assert.deepEqual(
-    (await makeService(site.api('field'), site.store).list(ctx('field'), {})).rows,
+    (await makeService(site.api('other'), site.store).list(ctx('other'), {})).rows,
     [],
   );
 });
@@ -496,7 +544,7 @@ test('the office can confirm the current Jira field assignee before the visit st
     const { record } = await service.detail(ctx(actor), scope);
     return service.change(ctx(actor), { ...scope, revision: record.revision, command, args });
   }
-  await act('office', 'assign', { accountId: 'field' });
+  assert.equal(row.assignee, 'field');
   await act('field', 'appointment', { appointment: '2026-12-18T09:00' });
   row.assignee = 'other';
   const before = await svc.detail(ctx('office'), scope);
@@ -541,9 +589,8 @@ test('an ambiguous Jira subtask creation is recovered once and linked to the rig
   }
   await assert.rejects(
     field.authorizeUpload(ctx('field'), { issueId: row.id, mime: 'image/jpeg' }),
-    /assigned/,
+    /stage/,
   );
-  await command(svc, 'office', 'assign', { accountId: 'field' });
   await command(field, 'field', 'start');
   await field.authorizeUpload(ctx('field'), { issueId: row.id, mime: 'image/jpeg' });
   const evidence = site.sampleEvidence(row.id, false);

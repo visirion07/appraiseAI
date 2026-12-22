@@ -32,6 +32,20 @@ async function preview(t, seed = false, options) {
   return { page, url, go };
 }
 
+async function returnNewAssignment(page, url, go, issueId) {
+  const response = await page.request.post(url + '/rpc/detail', {
+    headers: { 'X-Preview-Actor': 'office' }, data: { issueId },
+  });
+  const { issue, record } = (await response.json()).data;
+  assert.equal(record.data.status, 'Assigned');
+  await page.goto(url + '/?issue=' + issueId + '&as=' + issue.assignee);
+  await go('Case document');
+  await page.getByText('Reject assignment', { exact: true }).click();
+  await page.getByLabel('Reason for rejection').fill('Outside my availability');
+  await go('Return to office');
+  await page.goto(url + '/?issue=' + issueId + '&as=office');
+}
+
 async function checkPrimaryButton(page, name) {
   const button = page.getByRole('button', { name, exact: true });
   const colors = (el) => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor];
@@ -155,7 +169,9 @@ test(
     await go('Create valuation');
     await go('Use fictional request');
     await page.getByLabel('Request reference').fill('ROSTER-TEST-25');
-    await go('Create Jira work item');
+    const enrollment = page.waitForRequest((r) => r.url().endsWith('/rpc/enroll'));
+    await go('Mark ready for processing');
+    await returnNewAssignment(page, url, go, (await enrollment).postDataJSON().issueId);
     const selector = page.getByLabel('Assign field executive');
     await selector
       .getByRole('option', { name: 'Priya · Field executive', exact: true })
@@ -206,8 +222,9 @@ test(
     await page.getByLabel('Request reference').fill('LEGACY-SHIFT-TEST');
     await page.getByLabel('Inspection territory').fill('Jaipur West');
     const enrollment = page.waitForRequest((r) => r.url().endsWith('/rpc/enroll'));
-    await go('Create Jira work item');
+    await go('Mark ready for processing');
     const { issueId } = (await enrollment).postDataJSON();
+    await returnNewAssignment(page, url, go, issueId);
     await page.getByText(/lowest visible workload/).waitFor();
     assert.equal(await page.getByLabel('Assign field executive').inputValue(), 'field');
     await page.getByText(/1 visible assigned work items/).waitFor();
@@ -233,9 +250,9 @@ test(
 
     await page.goto(url + '/?issue=' + issueId + '&as=field');
     await go('Case document');
-    await page.getByText('Return assignment to office', { exact: true }).click();
-    await page.getByLabel('Decline reason').fill('Site is inaccessible during this shift');
-    await go('Decline assignment');
+    await page.getByText('Reject assignment', { exact: true }).click();
+    await page.getByLabel('Reason for rejection').fill('Site is inaccessible during this shift');
+    await go('Return to office');
     await page.goto(url + '/?issue=' + issueId + '&as=office');
     await page.getByText(/lowest visible workload/).waitFor();
     assert.equal(await page.getByLabel('Inspection territory').inputValue(), 'Jaipur West');
@@ -253,7 +270,7 @@ test(
 );
 
 test(
-  'a firm onboards two offices, verifies at the matching office and overrides the field assignment until acceptance',
+  'a firm onboards two offices, dispatches directly from the matching office and overrides the field assignment until acceptance',
   { timeout: 90000 },
   async (t) => {
     const { page, url, go } = await preview(t);
@@ -301,17 +318,10 @@ test(
     await page.getByLabel('Property address').fill('24 Station Road, Ajmer');
     await page.getByLabel('Property PIN / ZIP code').fill('305001');
     const enrollment = page.waitForRequest((r) => r.url().endsWith('/rpc/enroll'));
-    await go('Create Jira work item');
+    await go('Mark ready for processing');
     const { issueId } = (await enrollment).postDataJSON();
-    await page.getByText(/Office verifier: Arun/).waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Verify and assign' }).count(), 0);
+    await page.getByText(/Responsible office employee: Arun/).waitFor();
     const openAs = (who) => page.goto(url + '/?issue=' + issueId + '&as=' + who);
-    await openAs('signer');
-    assert.equal(await page.getByRole('button', { name: 'Verify and assign' }).isDisabled(), true);
-    await go('Open case document');
-    await go('Overview');
-    await page.getByLabel('I verified the case document').check();
-    await go('Verify and assign');
     await page.getByText(/Assigned field executive: Arun/).waitFor();
     // A different field-only member uses the override through the actual issue panel.
     await openAs('field');
@@ -365,7 +375,7 @@ test(
     await page.goto(url + '/?issue=' + issueId + '&as=office');
     await page.getByRole('heading', { name: 'Mailbox intake' }).waitFor();
     assert.equal(
-      await page.getByRole('button', { name: 'Open valuation on this issue' }).isDisabled(),
+      await page.getByRole('button', { name: 'Mark ready for processing' }).isDisabled(),
       true,
     );
     assert.equal(await page.getByLabel('Property address').inputValue(), '');
@@ -380,7 +390,7 @@ test(
     await page.reload();
     await page.getByRole('heading', { name: 'Mailbox intake' }).waitFor();
     assert.equal(
-      await page.getByRole('button', { name: 'Open valuation on this issue' }).isEnabled(),
+      await page.getByRole('button', { name: 'Mark ready for processing' }).isEnabled(),
       true,
     );
     await page.getByText('Confirm the requested property.').waitFor();
@@ -391,7 +401,7 @@ test(
     await page.getByRole('heading', { name: 'Email intake held' }).waitFor();
     await page.getByText('Confirm the requested property.').waitFor();
     assert.equal(
-      await page.getByRole('button', { name: 'Open valuation on this issue' }).count(),
+      await page.getByRole('button', { name: 'Mark ready for processing' }).count(),
       0,
     );
     assert.equal(await page.getByLabel('Property address').count(), 0);

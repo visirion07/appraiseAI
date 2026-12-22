@@ -1,4 +1,4 @@
-import { areaKey, clean, coordinates, requireThat, territoryName } from './model.js';
+import { areaKey, clean, coordinates, requireThat, rosterMember, territoryName } from './model.js';
 
 const inAddress = (address, name) =>
   name && (' ' + areaKey(address) + ' ').includes(' ' + name + ' ');
@@ -59,7 +59,7 @@ export function eligibleField(office, intake) {
 export function beforeAcceptance(c) {
   return (
     !!c.routing &&
-    c.casePreparation?.state === 'ready' &&
+    c.phase !== 'Assignment rejected' &&
     !c.accepted &&
     ['New request', 'Assigned'].includes(c.status)
   );
@@ -70,33 +70,59 @@ export function canReplaceFailedAssignment(c, config, issue) {
     beforeAcceptance(c) &&
     !!c.pending?.error &&
     !c.pending.token &&
-    ['routeOffice', 'assign', 'overrideField'].includes(c.pending.kind) &&
+    ['readyForProcessing', 'routeOffice', 'assign', 'overrideField'].includes(c.pending.kind) &&
     [config.mapping['New request'], config.mapping.Assigned].includes(issue.statusId)
   );
 }
 
-export function routeOffice(c, config, pickIndex, employeeId = '') {
-  const offices = config.locations || [];
-  const office = employeeId
-    ? offices.find((o) => o.employees.some((p) => p.accountId === employeeId && p.role !== 'field'))
-    : closestOffice(offices, c.intake);
-  if (employeeId) requireThat(office, 'Choose a current in-office or dual-role employee.');
-  const desk = office?.employees.filter((p) => p.role !== 'field') || [];
-  const keep =
-    office && c.routing.officeId === office.id && desk.some((p) => p.accountId === c.officeOwner);
-  if (employeeId) c.officeOwner = employeeId;
-  else if (!keep) c.officeOwner = desk.length ? desk[pickIndex(desk.length)].accountId : null;
-  c.routing = { officeId: office?.id || '', officeName: office?.name || '', verified: null };
-  if (employeeId) return 'Office verifier manually selected at ' + office.name + ' · ' + employeeId;
-  return office
-    ? 'Case document routed to ' + office.name + ' for office verification · ' + c.officeOwner
-    : 'Case document ready. Office routing needs a matching PIN, area or coordinates.';
+function setResponsibleOffice(c, office) {
+  c.routing = {
+    officeId: office?.id || '',
+    officeName: office?.name || '',
+    dispatchAttempted: true,
+  };
+  const desks = office?.employees.filter((p) => p.role !== 'field').map((p) => p.accountId) || [];
+  const separate = desks.filter((id) => id !== c.fieldOwner);
+  const pool = separate.length ? separate : desks;
+  if (!pool.includes(c.officeOwner))
+    c.officeOwner = pool.length ? rosterMember(pool, c.issueId) : null;
+}
+
+export function dispatchReady(c, config, pickIndex, { selectedOffice, rankedCandidates } = {}) {
+  let office;
+  let candidates = rankedCandidates ?? config.fieldTeam;
+  if (c.routing) {
+    office = selectedOffice || closestOffice(config.locations || [], c.intake);
+    candidates = eligibleField(office, c.intake).map((person) => person.accountId);
+  }
+  const previous = candidates.indexOf(c.assignmentRejection?.actor);
+  if (!candidates.length) c.fieldOwner = null;
+  else if (rankedCandidates)
+    c.fieldOwner = candidates.find((id) => id !== c.assignmentRejection?.actor) || candidates[0];
+  else if (previous >= 0) c.fieldOwner = candidates[(previous + 1) % candidates.length];
+  else if (c.routing) c.fieldOwner = candidates[pickIndex(candidates.length)];
+  else c.fieldOwner = rosterMember(candidates, c.issueId);
+  if (c.routing) setResponsibleOffice(c, office);
+  delete c.assignmentRejection;
+  c.escalated = false;
+  c.phase = '';
+  if (!c.fieldOwner) {
+    if (office) return 'No field executive covers this property at ' + office.name + '.';
+    if (rankedCandidates) return 'No executive covers this territory on the current shift.';
+    return 'A matching property location or field executive is required for assignment.';
+  }
+  c.status = 'Assigned';
+  return (
+    'Marked ready for processing and automatically assigned to ' +
+    c.fieldOwner +
+    (office ? ' · ' + office.name : '')
+  );
 }
 
 export function correctRoute(c, p, config, pickIndex) {
   requireThat(
-    c.status === 'New request' && beforeAcceptance(c) && !c.routing.verified,
-    'The office assignment can only change before verification.',
+    c.status === 'New request' && beforeAcceptance(c),
+    'Correct property routing before assigning the visit.',
   );
   for (const [key, normalize] of [
     ['postalCode', (v) => clean(v, 24)],
@@ -105,44 +131,30 @@ export function correctRoute(c, p, config, pickIndex) {
   ]) {
     if (p[key] !== undefined) c.intake[key] = normalize(p[key]);
   }
-  return routeOffice(c, config, pickIndex, p.accountId);
-}
-
-export function verifyAndDispatch(c, p, e) {
-  requireThat(
-    c.status === 'New request' && beforeAcceptance(c) && !c.routing.verified,
-    'This brief has already been verified or is still being prepared.',
-  );
-  const office = e.config.locations?.find((o) => o.id === c.routing.officeId);
-  requireThat(
-    c.officeOwner === e.actor &&
-      office?.employees.some((m) => m.accountId === e.actor && m.role !== 'field'),
-    'The assigned in-office employee must verify this case document.',
-  );
-  requireThat(p.confirm === true, 'Confirm you have verified the case document.');
-  const candidates = eligibleField(office, c.intake);
-  c.routing.verified = { actor: e.actor, time: e.time };
-  c.brief.notes = clean(p.notes || c.intake.notes);
-  if (!candidates.length)
-    return 'Case document verified. No field executive covers this area at ' + office.name + '.';
-  c.fieldOwner = candidates[e.pickIndex(candidates.length)].accountId;
-  c.status = 'Assigned';
-  c.phase = '';
-  c.escalated = false;
-  return (
-    'Case document verified. Field inspection assigned at ' + office.name + ' · ' + c.fieldOwner
-  );
+  const office =
+    p.accountId &&
+    config.locations.find((o) =>
+      o.employees.some((person) => person.accountId === p.accountId && person.role !== 'field'),
+    );
+  if (p.accountId) {
+    requireThat(office, 'Choose a current in-office or dual-role employee.');
+    c.officeOwner = p.accountId;
+  }
+  return dispatchReady(c, config, pickIndex, { selectedOffice: office });
 }
 
 export function overrideField(c, accountId, e) {
-  requireThat(
-    beforeAcceptance(c) && c.routing.verified,
-    'Field assignment can only change after verification and before acceptance.',
-  );
+  requireThat(beforeAcceptance(c), 'Field assignment can only change before acceptance.');
   requireThat(e.config.fieldTeam.includes(accountId), 'Choose a field or dual-role employee.');
   requireThat(c.fieldOwner !== accountId, 'Choose a different field executive.');
   const previous = c.fieldOwner;
   c.fieldOwner = accountId;
+  if (!c.routing.officeId) {
+    const office = e.config.locations.find((o) =>
+      o.employees.some((p) => p.accountId === accountId),
+    );
+    setResponsibleOffice(c, office);
+  }
   c.appointment = '';
   c.status = 'Assigned';
   c.phase = '';

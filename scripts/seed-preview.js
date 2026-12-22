@@ -18,8 +18,9 @@ export async function seedPreview(site, legacyRoster = false) {
   else await service('admin').configure(scope('admin'), {
     revision: 0, config: { ...config, locations: exampleLocations },
   });
-  const issueId = site.createIssue(sampleIntake.address).id;
-  await service('office').enroll(scope('office'), { issueId, intake: { ...sampleIntake, historyKey: 'VAL-19' } });
+  const intake = { ...sampleIntake, historyKey: 'VAL-19' };
+  const issueId = site.createIssue(intake.address).id;
+  await service('office').enroll(scope('office'), { issueId, intake });
   await service('office').receiveAgentReport(scope('office'),{issueId,response:'VAL-'+issueId+'/case-v1\n'+JSON.stringify({instructions:'Reconcile the measured area and document evidence.',questions:[]})});
   async function command(actor, action, args) {
     const svc = service(actor),
@@ -27,10 +28,9 @@ export async function seedPreview(site, legacyRoster = false) {
       record = (await svc.detail(ctx, { issueId })).record;
     await svc.change(ctx, { issueId, revision: record.revision, command: action, args });
   }
-  await command('office', 'assign', legacyRoster ? { accountId: 'field' } : { confirm: true });
   await command('field', 'start', {});
   await command('field', 'checkData', {
-    form: exampleInspection({ intake: sampleIntake }, false),
+    form: exampleInspection({ intake }, false),
     evidence: site.sampleEvidence(issueId, false),
   });
   return issueId;

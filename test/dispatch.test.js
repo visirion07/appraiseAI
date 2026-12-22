@@ -182,7 +182,12 @@ test('office recommendations use the saved roster and current workload; a stale 
   await site.store.write('config:20', 0, saved);
   const row = site.createIssue('Field request'),
     scope = { issueId: row.id };
-  await office.enroll(ctx('office'), { ...scope, intake: { ...intake, territory: 'Jaipur West' } });
+  // A valuation opened before automatic enrollment still supports office dispatch.
+  const { openCase } = await import('../src/model.js');
+  const existing = openCase({ ...intake, territory: 'Jaipur West' }, saved, row, 'office', monday.toISOString());
+  existing.casePreparation = { state: 'waiting', reference: row.key + '/case-v1', time: monday.toISOString() };
+  row.assignee = 'office';
+  await site.store.write('case:20:' + row.id, 0, existing);
   const waiting = (await office.detail(ctx('office'), scope)).record;
   await assert.rejects(
     office.change(ctx('office'), {

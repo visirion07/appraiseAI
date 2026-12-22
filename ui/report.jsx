@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { call, preview } from 'appraise-host';
-import { REPORT_CHECKS } from '../src/model.js';
-import { canReviewReport } from '../src/report.js';
+import { FIELD_REPORT_CHECKS, REPORT_CHECKS } from '../src/model.js';
+import { canEditReport, isFieldReport } from '../src/report.js';
 import { Button, Input, Tag, Link, Notice } from './shared.jsx';
 import { ReportEditor } from './report-editor.jsx';
-import { reportDocumentText } from '../src/report-document.js';
-import {readReportFile} from './report-download.js';
+import { fieldReportGap, reportDocumentText } from '../src/report-document.js';
+import { readReportFile } from './report-download.js';
 
 function ReportDownload({ issueId, version, run, draft = false }) {
   const [file, setFile] = useState(null);
@@ -29,15 +29,18 @@ export function Report({ detail, ws, change, run }) {
   const c = detail.record.data,
     latest = c.reports.at(-1),
     inspection = c.submissions.find((item) => item.version === latest?.submission),
-    mayReview = canReviewReport(c, ws.roles, ws.actor),
+    fieldReport = isFieldReport(c),
+    checklist = fieldReport ? FIELD_REPORT_CHECKS : REPORT_CHECKS,
+    mayEdit = canEditReport(c, ws.roles, ws.actor) && !c.pending && !detail.drift,
     mayDeliver = ws.roles.review || ws.roles.office,
     waiting = c.reportRequest?.state === 'waiting',
-    editing = c.status === 'Report review' && latest && !waiting && !latest.rejection;
+    editing = latest && !waiting && !latest.rejection;
   // CaseView keys Report to the saved revision. A same-revision refresh keeps an in-progress edit.
   const [original] = useState(() => latest?.workingCopy || latest?.document),
     [working, setWorking] = useState(original),
-    [checks, setChecks] = useState(latest?.checks || REPORT_CHECKS.map(() => false));
-  const editable = editing && mayReview && original;
+    [checks, setChecks] = useState(latest?.checks || checklist.map(() => false));
+  const editable = editing && mayEdit && original;
+  const gap = fieldReport && editable && checks.every(Boolean) ? fieldReportGap(working) : '';
   const hasContent = Boolean(
     working &&
     (reportDocumentText(working).trim() ||
@@ -68,21 +71,26 @@ export function Report({ detail, ws, change, run }) {
       {waiting &&
         !c.pending &&
         !detail.drift &&
-        mayReview &&
+        mayEdit &&
         Date.now() - Date.parse(c.reportRequest.time) >= 120000 && (
           <Button onClick={() => change('retryDraft')}>Retry drafting</Button>
         )}
       {editable && (
         <>
-          <h3>Officer review</h3>
+          <h3>{fieldReport ? 'Complete the field report' : 'Officer review'}</h3>
           <p>
-            {latest.workingCopy
-              ? 'Working copy of report v' + current
-              : latest.origin === 'rovo'
-                ? preview
-                  ? 'Local preview draft'
-                  : 'Drafted by Rovo'
-                : 'Prepared report'}{' '}
+            {latest.fieldCompletion
+              ? 'Completed by ' +
+                latest.fieldCompletion.actor +
+                ' on ' +
+                new Date(latest.fieldCompletion.time).toLocaleString()
+              : latest.workingCopy
+                ? 'Working copy of report v' + current
+                : latest.origin === 'rovo'
+                  ? preview
+                    ? 'Local preview draft'
+                    : 'Drafted by Rovo'
+                  : 'Prepared report'}{' '}
             · Inspection v{latest.submission} · Report v{current}
           </p>
           <ReportEditor
@@ -92,8 +100,8 @@ export function Report({ detail, ws, change, run }) {
             exhibits={inspection?.evidence || []}
           />
           <fieldset>
-            <legend>Officer checks</legend>
-            {REPORT_CHECKS.map((item, index) => (
+            <legend>{fieldReport ? 'Field completion checks' : 'Officer checks'}</legend>
+            {checklist.map((item, index) => (
               <label className="check" key={item}>
                 <input
                   type="checkbox"
@@ -108,6 +116,7 @@ export function Report({ detail, ws, change, run }) {
               </label>
             ))}
           </fieldset>
+          {gap && <Notice warn>{gap}</Notice>}
           <div className="actions">
             <Button
               disabled={!hasContent}
@@ -117,12 +126,16 @@ export function Report({ detail, ws, change, run }) {
             </Button>
             <Button
               kind="primary"
-              disabled={!hasContent || !checks.every(Boolean)}
+              disabled={!hasContent || !checks.every(Boolean) || !!gap}
               onClick={() =>
-                change('submitReport', { version: current, document: working, checks })
+                change(fieldReport ? 'sendForReview' : 'submitReport', {
+                  version: current,
+                  document: working,
+                  checks,
+                })
               }
             >
-              Submit report
+              {fieldReport ? 'Send to office for review' : 'Submit report'}
             </Button>
           </div>
           {latest.editedAt && <p>Edits saved {new Date(latest.editedAt).toLocaleString()}.</p>}

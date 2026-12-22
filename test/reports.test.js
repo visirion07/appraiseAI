@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyCommand } from '../src/workflow.js';
+import { applyCommand, ownerOf } from '../src/workflow.js';
 import { receiveDraft, draftingContext, needsReportRequest } from '../src/report.js';
 import { startCase, env, form, photos } from './fixtures.js';
 
@@ -13,14 +13,15 @@ function accepted() {
   return action(c, 'submit', {}, 'field');
 }
 const response = 'VAL-24/v1\n\nThe inspection records a measured first-floor extension.';
-test('one accepted document automatically requests a report for the officer', () => {
+test('one accepted document automatically requests a report for its field executive', () => {
   const c = accepted();
-  assert.equal(c.status, 'Report review');
-  assert.equal(c.phase, '');
+  assert.equal(c.status, 'Data collection');
+  assert.equal(c.phase, 'Field report');
+  assert.equal(ownerOf(c), 'field');
   assert.equal(c.reportRequest.submission, 1);
   assert.equal(c.reportRequest.state, 'waiting');
   assert.equal(c.reports.length, 0);
-  assert.throws(() => action(c, 'submitReport', { version: 1 }), /version|draft/i);
+  assert.throws(() => action(c, 'sendForReview', { version: 1 }, 'field'), /version|draft/i);
   assert.throws(() => action(c, 'submit', {}, 'field'), /locked/);
 });
 const edits = {
@@ -29,10 +30,45 @@ const edits = {
   checks: [true, true, true, true],
 };
 function drafted() {
+  // Reports already in office review before field reporting was introduced stay editable there.
   const c = accepted();
+  c.status = 'Report review';
+  c.phase = '';
   receiveDraft(c, response, env('office').time);
   return c;
 }
+test('the completed report goes to a configured reviewer and keeps office sign-off separate', () => {
+  const c = accepted();
+  receiveDraft(c, response, env('office').time);
+  const input = { version: 1, document: c.reports[0].document, checks: [true, true, true, true] };
+  const project = { ...env('field').config, reviewers: ['reviewer'] };
+  assert.throws(
+    () => action(c, 'sendForReview', { ...input, checks: [true, false, true, true] }, 'field'),
+    /checklist/,
+  );
+  assert.throws(
+    () => action(c, 'sendForReview', { ...input, document: undefined }, 'field'),
+    /full working document/,
+  );
+  const partial = structuredClone(input);
+  partial.document.content.push({
+    type: 'heading',
+    content: [{ type: 'text', text: 'Site findings' }],
+  });
+  assert.throws(
+    () => action(c, 'sendForReview', partial, 'field'),
+    /Complete the report section.*Site findings/,
+  );
+  assert.throws(() => action(c, 'sendForReview', input, 'other'), /assigned/);
+  const sent = action(c, 'sendForReview', input, 'field', { config: project });
+  assert.equal(ownerOf(sent), 'reviewer');
+  assert.equal(sent.approval, null);
+  assert.deepEqual(sent.reports[0].fieldCompletion.checks, input.checks);
+  assert.throws(() => action(sent, 'submitReport', input, 'field'), /reviewer/);
+  assert.throws(() => action(sent, 'submitReport', input, 'office'), /reviewer/);
+  const filed = action(sent, 'submitReport', input, 'reviewer', { roles: { review: true } });
+  assert.equal(filed.approval.actor, 'reviewer');
+});
 test('the Rovo input comes only from the locked inspection and the output must match that case and version', () => {
   const c = accepted();
   c.form.area = '12345';
@@ -113,12 +149,12 @@ test('an officer must retain access to the accepted exhibits and sources when su
   ])
     assert.throws(() => action(c, 'submitReport', edits, 'office', extra), message);
 });
-test('a delayed draft can be retried only by a responsible officer, without accepting a new document', () => {
+test('the assigned report author can retry a delayed draft without accepting a new document', () => {
   const c = accepted();
-  assert.throws(() => action(c, 'retryDraft'), /two minutes/);
+  assert.throws(() => action(c, 'retryDraft', {}, 'field'), /two minutes/);
   const later = { time: new Date(Date.parse(c.reportRequest.time) + 121000).toISOString() };
-  assert.throws(() => action(c, 'retryDraft', {}, 'field', later), /role/);
-  const next = action(c, 'retryDraft', {}, 'office', later);
+  assert.throws(() => action(c, 'retryDraft', {}, 'other', later), /role/);
+  const next = action(c, 'retryDraft', {}, 'field', later);
   assert.equal(next.reportRequest.submission, c.accepted);
   assert.equal(next.reportRequest.time, later.time);
   assert.deepEqual(next.submissions, c.submissions);

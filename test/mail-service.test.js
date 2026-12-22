@@ -102,7 +102,7 @@ async function setup(body = structured, overrides = {}, beforePoll) {
   return { site, service, row, captured };
 }
 
-test('shared mailbox intake stays unassigned until Rovo routes the emailed PIN and the verifier dispatches locally', async () => {
+test('ready email immediately dispatches by its property PIN and keeps the same owner after the brief arrives', async () => {
   const locations = [
     {
       id: 'west',
@@ -126,7 +126,7 @@ test('shared mailbox intake stays unassigned until Rovo routes the emailed PIN a
     locations,
   });
   assert.equal(captured.ownerId, null);
-  assert.equal(row.assignee, null);
+  assert.equal(row.assignee, 'field');
   const scope = { issueId: row.id };
   const before = await service('office').detail(ctx('office'), scope);
   assert.equal(before.record.data.intake.postalCode, '040002');
@@ -137,16 +137,11 @@ test('shared mailbox intake stays unassigned until Rovo routes the emailed PIN a
     response:
       row.key + '/case-v1\n' + JSON.stringify({ instructions: 'Check the site.', questions: [] }),
   });
-  assert.equal(row.assignee, 'colleague');
+  assert.equal(row.assignee, 'field');
   const ready = await site.store.read('case:20:' + row.id);
   assert.equal(ready.data.routing.officeId, 'east');
-  await service('colleague').change(ctx('colleague'), {
-    ...scope,
-    revision: ready.revision,
-    command: 'assign',
-    args: { confirm: true },
-  });
-  assert.equal(row.assignee, 'field');
+  assert.equal(ready.data.officeOwner, 'colleague');
+  assert.equal(ready.data.casePreparation.state, 'ready');
 });
 
 test('a new email with the manual valuation’s engagement reference links that original ticket without another case', async () => {
@@ -216,7 +211,8 @@ test('incomplete mail appears in the office queue and activity; another officer 
   assert.equal(completed.record.data.audit[0].actor, 'colleague');
   assert.equal(completed.record.data.intake.source, 'Email');
   assert.equal(completed.mail.state, 'enrolled');
-  assert.equal(row.assignee, 'office');
+  assert.equal(row.assignee, completed.record.data.fieldOwner);
+  assert.equal(completed.record.data.status, 'Assigned');
 });
 
 test('a new mail issue cannot be manually enrolled during the gap before its receipt is stored', async () => {

@@ -16,6 +16,7 @@ function Queue({ rows, tab, ws, open }) {
         ? r.assignee === ws.actor
         : tab === 'Review queue'
           ? [
+              'Assignment rejected',
               'Evidence review',
               'Corrections required',
               'Report review',
@@ -37,8 +38,11 @@ function Queue({ rows, tab, ws, open }) {
             ['Active cases', rows.filter((r) => r.status !== 'Closed').length],
             [
               'Awaiting review',
-              rows.filter((r) => r.phase === 'Evidence review' || r.status === 'Report review')
-                .length,
+              rows.filter(
+                (r) =>
+                  ['Assignment rejected', 'Evidence review'].includes(r.phase) ||
+                  r.status === 'Report review',
+              ).length,
             ],
             ['Open findings', rows.reduce((n, r) => n + (r.open || 0), 0)],
           ].map(([label, n]) => (
@@ -175,12 +179,19 @@ function App() {
     await queue();
     setTab(data.roles.field && !data.roles.office ? 'My assignments' : 'Summary');
   }
+  async function showReturnedAssignment() {
+    setDetail(null);
+    setId('');
+    setTab('Assignment returned');
+    if (ws.issueId && host.refreshIssueView) await host.refreshIssueView();
+  }
   useEffect(() => {
     run(boot);
   }, []);
   const waiting =
     detail?.record?.data.reportRequest?.state === 'waiting' ||
-    detail?.record?.data.casePreparation?.state === 'waiting';
+    detail?.record?.data.casePreparation?.state === 'waiting' ||
+    (detail?.record?.data.pending?.kind === 'clearDraftLabel' && !detail.record.data.pending.error);
   useEffect(() => {
     if (!waiting || !id) return;
     let active = true,
@@ -301,6 +312,9 @@ function App() {
           <Mailbox ws={ws} run={run} configure={() => run(() => nav('Configuration'))} />
         )}
         {ws?.config && tab === 'Intake' && <Intake ws={ws} run={run} onOpen={open} />}
+        {ws?.config && tab === 'Assignment returned' && (
+          <Notice>Assignment rejected. The office has received your reason.</Notice>
+        )}
         {ws?.config && ['Summary', 'All work', 'My assignments', 'Review queue'].includes(tab) && (
           <Queue ws={ws} tab={tab} rows={rows} open={(i) => run(() => open(i))} />
         )}
@@ -326,6 +340,7 @@ function App() {
                 detail={detail}
                 run={run}
                 reload={reloadCase}
+                onReturned={showReturnedAssignment}
                 back={ws.issueId ? null : () => run(() => nav('Summary'))}
               />
               {(detail.mail?.threadId || detail.mail?.messageId || Boolean(detail.mail?.followups?.length)) && <MailOrigin mail={detail.mail} />}
@@ -337,7 +352,7 @@ function App() {
               mail={detail.mail}
               issue={detail.issue}
               run={run}
-              onOpen={open}
+              onOpen={() => reloadCase()}
             />
           ))}
       </div>

@@ -299,6 +299,7 @@ test(
     assert.equal(received.record.data.casePreparation.state, 'ready');
     assert.equal(received.record.data.officeOwner, 'office');
     assert.equal(received.record.data.routing.officeId, 'jaipur');
+    assert.equal(received.issue.assignee, 'field');
     assert.equal(received.mail.attachments.length, 1);
     const original = received.mail.attachments[0];
     assert.equal(original.originalName, 'sample-instruction.txt');
@@ -330,6 +331,6 @@ test(
       await page.getByRole('combobox', { name: 'Property type *', exact: true }).inputValue(),
       '',
     );
-    assert.ok(await button('Open valuation on this issue').isEnabled());
+    assert.ok(await button('Mark ready for processing').isEnabled());
   },
 );

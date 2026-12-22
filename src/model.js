@@ -41,6 +41,12 @@ export const REPORT_CHECKS = [
   'Guidelines and historical findings reviewed',
   'Conclusions and exhibits reviewed',
 ];
+export const FIELD_REPORT_CHECKS = [
+  'Required report sections completed',
+  'Measurements reconciled with the case document',
+  'Sources and limitations recorded',
+  'Conclusions and exhibits completed',
+];
 export const FIELD_GROUPS = {
   'Visit verification': {
     visitDate: 'Field visit date',
@@ -372,6 +378,24 @@ export function capabilities(config, id, permissions) {
     approve: admin || !!config?.approvers.includes(id),
   };
 }
+// Jira issue IDs give each case a stable starting place in its project's roster.
+export function rosterMember(accounts, issueId) {
+  return accounts[Number(BigInt(issueId) % BigInt(accounts.length))];
+}
+export function officeAssignee(c, config, review = false) {
+  const office = config.locations?.find((item) => item.id === c.routing?.officeId);
+  const desks = office?.employees.filter((p) => p.role !== 'field').map((p) => p.accountId);
+  const independent = (ids) => ids.filter((id) => id !== c.fieldOwner);
+  const reviewers = review ? independent(config.reviewers) : [];
+  const pools = [
+    ...(desks ? [reviewers.filter((id) => desks.includes(id)), independent(desks)] : []),
+    reviewers,
+    independent(config.offices),
+  ];
+  const pool = pools.find((ids) => ids.length);
+  if (pool) return pool.includes(c.officeOwner) ? c.officeOwner : rosterMember(pool, c.issueId);
+  return desks?.[0] || c.officeOwner || config.offices[0];
+}
 export function inspectionTemplate(type) {
   const land = ['Vacant land', 'Agricultural land'].includes(type);
   const fields = [
@@ -430,7 +454,7 @@ export function openCase(raw, config, issue, actor, time) {
     projectId: issue.projectId,
     intake,
     officeOwner: config.locations ? null : actor,
-    ...(config.locations && { routing: { officeId: '', officeName: '', verified: null } }),
+    ...(config.locations && { routing: { officeId: '', officeName: '' } }),
     fieldOwner: null,
     status: STAGES[0],
     phase: '',

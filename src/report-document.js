@@ -244,3 +244,22 @@ export function reportDocumentText(doc) {
     child.type.name === 'attachment_image' ? child.attrs.alt || 'Exhibit ' + child.attrs.id : '\n',
   );
 }
+
+// A parent heading can introduce subsections. Each leaf section needs text, a schedule or an exhibit.
+export function fieldReportGap(doc) {
+  let section;
+  let hasBodyText = false;
+  for (const block of doc?.content || []) {
+    if (block.type === 'heading') {
+      const level = block.attrs?.level || 2;
+      if (section?.empty && level <= section.level) break;
+      section = { title: reportDocumentText(block).trim(), level, empty: true };
+    } else {
+      const text = block.type !== 'attachment_image' && reportDocumentText(block).trim();
+      if (text) hasBodyText = true;
+      if (section && (text || block.type === 'attachment_image')) section.empty = false;
+    }
+  }
+  if (section?.empty) return 'Complete the report section “' + (section.title || 'Untitled') + '”.';
+  return hasBodyText ? '' : 'Enter the report findings before sending the case for office review.';
+}

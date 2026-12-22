@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { call } from 'appraise-host';
 import { INTAKE, CURRENT_STAGES, FIELD_GROUPS } from '../src/model.js';
-import { canReviewReport } from '../src/report.js';
+import { canEditReport, canReviewReport, isFieldReport } from '../src/report.js';
 import { Button, Input, Head, Tabs, Tag, Link, History, Notice, SourceList } from './shared.jsx';
 import { Inspection } from './inspection.jsx';
 import { Review } from './review.jsx';
@@ -141,12 +141,12 @@ function Snapshots({ c }) {
     </section>
   );
 }
-export function CaseView({ ws, detail, run, reload, back }) {
+export function CaseView({ ws, detail, run, reload, back, onReturned }) {
   const c = detail.record.data;
   const inspecting = c.phase === 'Inspection in progress' && ws.roles.field && c.fieldOwner === ws.actor;
   const [tab, setTab] = useState(() => {
-    if (c.status === 'Report review')
-      return canReviewReport(c, ws.roles, ws.actor) ? 'Report' : 'Case document';
+    if (canEditReport(c, ws.roles, ws.actor)) return 'Report';
+    if (c.status === 'Report review') return 'Case document';
     return inspecting ? 'Case document' : 'Overview';
   });
   const [inspectionStep, setInspectionStep] = useState(inspecting ? 1 : 0);
@@ -161,10 +161,19 @@ export function CaseView({ ws, detail, run, reload, back }) {
           args,
         });
       } catch (error) {
-        if (command !== 'submit') throw error;
+        if (command !== 'submit' && command !== 'sendForReview') throw error;
         submitError = error;
       }
+      if (command === 'decline' && !ws.roles.office && !ws.roles.review && !ws.roles.approve) {
+        await onReturned();
+        return;
+      }
       const fresh = await reload();
+      if (command === 'start') setInspectionStep(1);
+      if (command === 'sendForReview' && submitError) {
+        const report = fresh.record.data.reports.find((r) => r.version === args.version);
+        if (!isFieldReport(c) || report?.fieldCompletion?.actor !== ws.actor) throw submitError;
+      }
       if (command !== 'submit') return;
       const saved = fresh.record.data;
       if (submitError) {
@@ -175,12 +184,7 @@ export function CaseView({ ws, detail, run, reload, back }) {
         );
         if (!c.fieldCheck || submitted?.fieldCheck?.stamp !== c.fieldCheck.stamp) throw submitError;
       }
-      if (
-        saved.status === 'Report review' &&
-        !saved.pending &&
-        !fresh.drift &&
-        canReviewReport(saved, ws.roles, ws.actor)
-      )
+      if (!saved.pending && !fresh.drift && canEditReport(saved, ws.roles, ws.actor))
         setTab('Report');
     });
   const pending = c.pending;
@@ -200,6 +204,9 @@ export function CaseView({ ws, detail, run, reload, back }) {
       <div className="summaryline">
         <Tag>{c.status}</Tag>
         {c.phase && <strong>{c.phase}</strong>}
+        {detail.issue.assignee && (
+          <span>Assigned to {detail.issue.assigneeName || detail.issue.assignee}</span>
+        )}
         <span>{c.intake.type}</span>
         {c.intake.due && <span>Due {c.intake.due}</span>}
       </div>
@@ -207,7 +214,17 @@ export function CaseView({ ws, detail, run, reload, back }) {
         <Notice warn>Office intervention required after {c.declines} declined assignments.</Notice>
       )}
       {tab !== 'Case document' && syncNotice}
-      {c.status === 'Report review' &&
+      {c.casePreparation?.state === 'waiting' && (
+        <Notice>
+          Rovo is preparing the visit instructions and case questions.
+          {(canReviewReport(c, ws.roles, ws.actor) || ws.roles.office ||
+            (ws.roles.field && c.fieldOwner === ws.actor)) &&
+            !pending && !detail.drift && Date.now() - Date.parse(c.casePreparation.time) >= 120000 && (
+              <Button kind="link" onClick={() => change('retryCasePreparation')}>Retry case preparation</Button>
+            )}
+        </Notice>
+      )}
+      {(isFieldReport(c) || c.status === 'Report review') &&
         c.accepted > 0 &&
         c.reportRequest &&
         !pending &&
@@ -215,9 +232,13 @@ export function CaseView({ ws, detail, run, reload, back }) {
           <div role="status">
             <Notice>
               <strong>Case document v{c.accepted} submitted.</strong>{' '}
-              {c.reportRequest.state === 'ready'
-                ? 'Report v' + c.reports.at(-1).version + ' is ready for officer review.'
-                : 'Rovo is preparing the report for the officer.'}
+              {isFieldReport(c)
+                ? c.reportRequest.state === 'ready'
+                  ? 'The field executive can now complete the report and send it for office review.'
+                  : 'Rovo is preparing the report for the field executive.'
+                : c.reportRequest.state === 'ready'
+                  ? 'Report v' + c.reports.at(-1).version + ' is ready for office review.'
+                  : 'Rovo is preparing the report for the officer.'}
             </Notice>
           </div>
         )}
@@ -255,8 +276,7 @@ export function CaseView({ ws, detail, run, reload, back }) {
             {c.status !== 'Closed' && <Exceptions change={change} />}
           </section>
           {c.routing && ['New request', 'Assigned'].includes(c.status) && (
-            <RoutedAssignment key={detail.record.revision} ws={ws} detail={detail} change={change}
-              openDocument={() => setTab('Case document')} />
+            <RoutedAssignment key={detail.record.revision} ws={ws} detail={detail} change={change} />
           )}
           {!c.routing && c.status === 'New request' && ws.roles.office && (
             <Assignment ws={ws} detail={detail} run={run} change={change} />

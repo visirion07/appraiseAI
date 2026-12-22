@@ -1,9 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyCommand } from '../src/workflow.js';
+import { applyCommand, ownerOf } from '../src/workflow.js';
 import { startCase, form, photos, env } from './fixtures.js';
 const assign = (c) => applyCommand(c, 'assign', { accountId: 'field' }, env('office'));
 const start = () => applyCommand(assign(startCase()), 'start', {}, env('field'));
+test('readiness selects from the configured roster and a rejection goes to a configured office', () => {
+  const office = env('office');
+  const opened = { ...startCase(), officeOwner: 'admin' };
+  const first = applyCommand(opened, 'readyForProcessing', { accountId: 'unconfigured' }, office);
+  const next = applyCommand({ ...opened, issueId: '101' }, 'readyForProcessing', {}, office);
+  assert.equal(ownerOf(first), 'field');
+  assert.equal(ownerOf(next), 'other');
+  assert.throws(() => applyCommand(first, 'decline', { reason: 'Away' }, env('other')), /assigned/);
+  const rejected = applyCommand(first, 'decline', { reason: 'Away' }, env('field'));
+  assert.equal(ownerOf(rejected), 'office');
+  assert.equal(ownerOf(applyCommand(rejected, 'readyForProcessing', {}, office)), 'other');
+});
 test('only the assigned executive starts inspection; an office employee confirms the brief', () => {
   const c = assign(startCase());
   assert.equal(c.status, 'Assigned');
@@ -19,6 +31,8 @@ test('third decline returns the case to the office for escalation with its reaso
   for (let i = 0; i < 3; i++)
     c = applyCommand(assign(c), 'decline', { reason: 'Outside territory' }, env('field'));
   assert.equal(c.status, 'New request');
+  assert.equal(c.phase, 'Assignment rejected');
+  assert.equal(ownerOf(c), 'office');
   assert.equal(c.escalated, true);
   assert.equal(c.fieldOwner, null);
   assert.match(c.audit.at(-1).event, /Outside territory/);
@@ -38,7 +52,8 @@ test('only the assigned field executive can check and submit one passed case doc
   assert.equal(checked.accepted, 0);
   assert.throws(() => submit(checked, {}, env('office')), /assigned/i);
   const accepted = submit(checked);
-  assert.equal(accepted.status, 'Report review');
+  assert.equal(accepted.phase, 'Field report');
+  assert.equal(ownerOf(accepted), 'field');
   assert.equal(accepted.accepted, 1);
   assert.equal(accepted.submissions.length, 1);
   assert.equal(accepted.submissions[0].form.area, '1450');

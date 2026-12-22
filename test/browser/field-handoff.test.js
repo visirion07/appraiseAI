@@ -61,10 +61,9 @@ test('a Jira reassignment can be confirmed and the inspection started directly f
   await go('Use fictional request');
   await page.getByLabel('Request reference').fill('VISIT-CONTROLS');
   const enrolling = page.waitForRequest((r) => r.url().endsWith('/rpc/enroll'));
-  await go('Create Jira work item');
+  await go('Mark ready for processing');
   const { issueId } = (await enrolling).postDataJSON();
-  await page.getByLabel('I verified the case document').check();
-  await go('Verify and assign');
+  await page.getByText(/Assigned field executive: Priya/).waitFor();
   await go('Case document');
   await go('2 Visit verification');
   const present = page.getByLabel('Person present / relationship');
@@ -118,10 +117,14 @@ test(
     const button = (name) => page.getByRole('button', { name, exact: true });
     await button('Knowledge Brain').click();
     await page.getByText('Read the field and valuation knowledge sources', { exact: true }).click();
+    assert.equal(await page.getByText('Historical valuation', { exact: true }).count(), 0);
+    assert.equal(await button('VAL-19').count(), 0);
     await page.getByLabel('Knowledge source').selectOption('case-template');
     assert.match(await page.locator('.skill-text').innerText(), /Evidence register/);
     await page.goto(url + '/?issue=24');
     await page.getByLabel('Preview identity').selectOption('field');
+    await button('Sources').click();
+    await button('VAL-19').waitFor();
     await button('Case document').click();
     await button('6 Documents and observations').click();
     const register = page
@@ -194,15 +197,13 @@ test(
     await page.getByLabel('Branch / area office').fill('Format pipeline demo');
     await page.getByLabel('Effective valuation date').fill('2026-12-11');
     const enrolled = page.waitForRequest((req) => req.url().endsWith('/rpc/enroll'));
-    await go('Create Jira work item');
+    await go('Mark ready for processing');
     const payload = (await enrolled).postDataJSON();
     assert.equal(
       payload.intake.effectiveDate,
       '2026-12-11',
       'Intake sends the selected effective date',
     );
-    await page.getByLabel('I verified the case document').check();
-    await go('Verify and assign');
     const scope = '/?issue=' + payload.issueId;
     await page.goto(url + scope + '&as=field');
     await go('Case document');
@@ -229,6 +230,8 @@ test(
     assert.equal(await page.getByLabel('Field visit date').inputValue(), '2026-12-09');
     await go('Check data');
     await go('Submit');
+    for (const box of await page.locator('fieldset input[type=checkbox]').all()) await box.check();
+    await go('Send to office for review');
     await page.goto(url + scope + '&as=office');
     const doc = page.getByRole('textbox', { name: 'Report working document' });
     await doc.getByRole('heading', { name: 'Juniper engagement particulars' }).waitFor();
@@ -241,6 +244,7 @@ test(
       data: { issueId: payload.issueId },
     });
     const { data } = await response.json();
+    assert.equal(data.sources.history, null);
     assert.equal(data.record.data.intake.effectiveDate, '2026-12-11');
     assert.equal(data.record.data.submissions[0].form.visitDate, '2026-12-09');
   },
