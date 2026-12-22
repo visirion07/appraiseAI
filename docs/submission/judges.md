@@ -64,9 +64,13 @@ Open **Report**. Read the draft, edit a paragraph and complete the four field ch
 
 ## Optional email intake
 
-Use **Create valuation** for the full walkthrough on a new site. The production Gmail client is configured for the demo site and Google is in **Testing**. Each Jira installation has its own [Forge callback URL](https://developer.atlassian.com/platform/forge/runtime-reference/web-trigger-api/). A new site needs its exact **Mailbox → OAuth redirect URL** registered on the Google web client and a dedicated Gmail account on the Google test-user list. Seeing **OAuth client configured** only confirms that the app has credentials. Keep test addresses and access details private.
+Use **Create valuation** for the full walkthrough on a new site. Gmail is optional. To try email intake without granting mailbox access, follow **Test without Gmail access** below.
 
-On an approved site, a project admin selects **Mailbox → Google Gmail → Connect mailbox** and consents with the dedicated tester account. Return to Jira and select **Refresh mailbox status**. Google test grants for Gmail [expire after seven days](https://support.google.com/cloud/answer/15549945). Use only fictional data. To test with a received request, use the following example with a fresh reference.
+Google lists the OAuth app as **In production**. Google has yet to verify the restricted Gmail permission, so users may see an [unverified app warning](https://support.google.com/cloud/answer/15549945?hl=en) or encounter sign-in restrictions.
+
+Each Jira installation has its own [Forge callback URL](https://developer.atlassian.com/platform/forge/runtime-reference/web-trigger-api/). The demo site's callback is registered. For any other site, the app owner must first register the exact **Mailbox → OAuth redirect URL** on the production Google OAuth client. **OAuth client configured** only confirms that Forge has the client credentials.
+
+On a registered site, a project admin can select **Mailbox → Google Gmail → Connect mailbox**. Use a dedicated test mailbox with fictional data and review the [privacy policy](https://visirion07.github.io/appraiseAI/privacy.html) before granting access. Return to Jira and select **Refresh mailbox status**. Use a fresh reference for this fictional request.
 
 ```text
 Request reference: MB-MAIL-042
