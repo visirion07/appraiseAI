@@ -8,7 +8,7 @@ Walk one fictional valuation from a bank request to a filed PDF. Deliberately le
 
 ## 1. Install and set up one office
 
-1. Open the installation link in the submission and select **Get app → Choose a site**. Select a test site you administer, review the permissions and click **Install**. Jira is required. Confluence is optional. Use a team-managed Kanban project with Task and Subtask, attachments enabled, and permission to create, edit, assign and transition work items. Make sure you can be assigned a Task.
+1. Open the [appraise.ai installation page](https://visirion07.github.io/appraiseAI/install/) and select **Get app → Choose a site**. Select a test site you administer, review the permissions and click **Install**. Jira is required. Confluence is optional. Use a team-managed Kanban project with Task and Subtask, attachments enabled, and permission to create, edit, assign and transition work items. Make sure you can be assigned a Task.
 2. In the project's tab bar, select **Add to navigation → Apps → appraise.ai → Add to navigation**. Open **appraise.ai** and allow access if prompted. A new project opens **Configuration**.
 3. Use **Continue** through these screens, then select **Test and activate**.
 
