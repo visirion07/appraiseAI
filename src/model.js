@@ -324,6 +324,14 @@ function normalizeDispatch(raw, fieldTeam) {
   });
   return { timeZone, profiles };
 }
+export function guidancePageIds(raw) {
+  const result = {};
+  for (const name of ['sopPage', 'bankPage']) {
+    result[name] = clean(raw[name], 32);
+    requireThat(!result[name] || /^\d+$/.test(result[name]), 'Enter a numeric Confluence page ID.');
+  }
+  return result;
+}
 export function normalizeConfig(raw, meta) {
   const firm = required(raw.firm, 'a firm name', 120);
   const bank = required(raw.bank, 'a requester profile', 160);
@@ -362,11 +370,7 @@ export function normalizeConfig(raw, meta) {
     if (raw.dispatch) result.dispatch = normalizeDispatch(raw.dispatch, result.fieldTeam);
   }
   requireThat(result.fieldTeam.length, 'Add at least one field executive.');
-  for (const name of ['sopPage', 'bankPage']) {
-    result[name] = clean(raw[name], 32);
-    requireThat(!result[name] || /^\d+$/.test(result[name]), 'Enter a numeric Confluence page ID.');
-  }
-  return result;
+  return { ...result, ...guidancePageIds(raw) };
 }
 export function capabilities(config, id, permissions) {
   const admin = Boolean(id && permissions.admin);

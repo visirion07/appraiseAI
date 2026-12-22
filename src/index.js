@@ -12,6 +12,7 @@ const methods = [
   ...mailboxMethods,
   'workspace',
   'catalog',
+  'checkKnowledgeSources',
   'configure',
   'people',
   'list',

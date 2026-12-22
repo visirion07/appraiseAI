@@ -3,7 +3,7 @@ import { beforeAcceptance, canReplaceFailedAssignment, dispatchReady } from './o
 import { readMailProvenance, readMailSummary } from './mail-intake.js';
 import { makeRequestIdentity } from './request-identity.js';
 import { randomInt, randomUUID } from 'node:crypto';
-import { normalizeConfig, openCase, capabilities, requireThat, clean } from './model.js';
+import { normalizeConfig, guidancePageIds, openCase, capabilities, requireThat, clean } from './model.js';
 import { applyCommand, ownerOf } from './workflow.js';
 import { checkDraft, evaluate, acceptanceCriteria } from './checks.js';
 import { readGuidancePages, readSources } from './sources.js';
@@ -94,6 +94,7 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
     return {
       config,
       configRevision: record?.revision || 0,
+      confluenceConnected: api.confluenceConnected ?? null,
       roles: capabilities(config, ctx.accountId, permission),
       actor: ctx.accountId,
       projectId: ctx.projectId,
@@ -271,6 +272,36 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
         (issue.statusId !== ws.config.mapping[c.status] || issue.assignee !== ownerOf(c)),
     };
   }
+  async function inspectSources(config) {
+    const [pages, formats] = await Promise.all([
+      readGuidancePages(config, api),
+      registeredFormats(config),
+    ]);
+    // Configuration needs a title and version for each checked page, never its contents.
+    const results = [
+      ...pages.map(({ role, source }) => ({
+        label: role === 'sop' ? 'Firm SOP' : 'Requester guideline',
+        pageId: config[role + 'Page'],
+        title: source?.label,
+        version: source?.version,
+      })),
+      ...formats.map(({ kind, title, version }, index) => ({
+        label: kind === 'case' ? 'Field case format' : 'Officer report format',
+        pageId: config.formats[index].pageId,
+        title,
+        version,
+      })),
+    ];
+    return {
+      connected: results.some((r) => r.title) ? true : api.confluenceConnected ?? null,
+      results,
+    };
+  }
+  async function checkKnowledgeSources(ctx, input = {}) {
+    const ws = await workspace(ctx);
+    requireThat(ws.roles.admin, 'Project administrator permission is required.');
+    return inspectSources({ ...guidancePageIds(input), formats: normalizeFormats(input.formats) });
+  }
   async function configure(ctx, p) {
     const ws = await workspace(ctx);
     requireThat(ws.roles.admin, 'Project administrator permission is required.');
@@ -283,7 +314,6 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
       subTypes: types.filter((t) => t.subtask).map((t) => t.id),
       statusIds: types.find((t) => t.id === p.config.workType)?.statuses.map((s) => s.id) || [],
     });
-    const pages = await readGuidancePages(config, api);
     // Already-open cases can still use their earlier shift/workload workflow after migration.
     if (config.locations && ws.config?.dispatch) {
       config.dispatch = {
@@ -292,15 +322,13 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
       };
     }
     config.formats = normalizeFormats(p.config.formats);
-    const formats = await registeredFormats(config);
-    requireThat(
-      !formats.some((f) => f.unavailable),
-      'Verify access and document structure for every registered Confluence format before activation.',
-    );
-    requireThat(
-      !pages.some((page) => page.unavailable),
-      'Verify access to every configured source before activation.',
-    );
+    const { results } = await inspectSources(config);
+    const missing = results.find((r) => !r.title);
+    if (missing)
+      throw Error(
+        'Cannot use ' + missing.label + ' (page ' + missing.pageId +
+          '). Go to Knowledge sources and check the Confluence connection, page ID, access and format.',
+      );
     await store.write(configKey(ctx.projectId), p.revision, config);
     return true;
   }
@@ -1146,6 +1174,7 @@ export function makeService(api, store, now = () => new Date(), pickIndex = rand
   return {
     workspace: visibleWorkspace,
     detail,
+    checkKnowledgeSources,
     configure,
     catalog,
     people,

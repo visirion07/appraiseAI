@@ -52,10 +52,25 @@ function issueRecord(r) {
 function jsonBody(method, value) {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) };
 }
+// The installation can be absent in older runtimes. An unknown state must not
+// prevent page checks, which always run with the caller's Confluence permissions.
+export function confluenceConnection(installation) {
+  if (!installation?.contexts?.length) return null;
+  const owners = installation.contexts.map((context) =>
+    context?.resourceOwner?.toLowerCase() || /^ari:cloud:([^:]+):/.exec(String(context))?.[1],
+  );
+  if (owners.includes('confluence')) return true;
+  return owners.every((owner) => owner === 'jira') ? false : null;
+}
+
 // Jira issues and Automation rules are shared by installations on the same site.
 // Pick the trigger from Forge's trusted invocation context, never the UI payload.
 export function makeForgeAtlassian(client) {
-  return makeAtlassian(client, getAppContext().environmentType);
+  const { environmentType, installation } = getAppContext();
+  return {
+    ...makeAtlassian(client, environmentType),
+    confluenceConnected: confluenceConnection(installation),
+  };
 }
 
 export function makeAtlassian(client = api.asUser(), environment = 'DEVELOPMENT') {

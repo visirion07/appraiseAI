@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { call, exampleSetup, exampleLocations, openPath } from 'appraise-host';
 import { PROPERTY_TYPES, STAGES, CURRENT_STAGES, UNITS } from '../src/model.js';
-import { Input, Button, Head, Steps, Notice, personLabel, personLabels } from './shared.jsx';
-import { FormatSettings } from './format-settings.jsx';
+import { Input, Button, Head, Steps, Notice, Link, personLabel, personLabels } from './shared.jsx';
+import { KnowledgeSetup, pageCount } from './knowledge-setup.jsx';
 import { DispatchSettings } from './dispatch-settings.jsx';
 import { OfficeSettings, newOffice } from './office-settings.jsx';
 const steps = [
@@ -32,8 +32,8 @@ function mappingFor(type) {
     }),
   );
 }
-export function Setup({ ws, run, finish }) {
-  const [step, setStep] = useState(0),
+export function Setup({ ws, run, finish, startAtKnowledge = false }) {
+  const [step, setStep] = useState(startAtKnowledge ? steps.indexOf('Knowledge sources') : 0),
     [types, setTypes] = useState([]),
     [query, setQuery] = useState(''),
     [users, setUsers] = useState([]),
@@ -80,6 +80,7 @@ export function Setup({ ws, run, finish }) {
     };
   }, []);
   const selected = types.find((t) => t.id === draft.workType);
+  const sourceCount = pageCount(draft);
   const rememberNames = (rows) =>
     setKnownNames((previous) => ({ ...previous, ...personLabels(rows) }));
   useEffect(() => {
@@ -122,6 +123,15 @@ export function Setup({ ws, run, finish }) {
       <Steps items={steps} index={step} set={setStep} />
       <section className="panel">
         <h2>{steps[step]}</h2>
+        {step === 0 && !ws.config && (
+          <div className="knowledge-ready">
+            <strong>Before you start</strong>
+            <p>You can use the built-in library right away. Confluence is optional. To add firm
+              procedures or bank guidelines, ask a site admin to connect Confluence for this installation.
+              Choose your pages in step 4.</p>
+            <p>Before creating a case, enable one <Link to="https://github.com/visirion07/appraiseAI/blob/main/docs/submission/judges.md#2-enable-the-rovo-rule-before-creating-a-case">Jira Automation rule for Rovo</Link> in this project.</p>
+          </div>
+        )}
         {step === 0 && (
           <div className="grid">
             <Input label="Firm name" value={draft.firm} onChange={(v) => set('firm', v)} required />
@@ -185,25 +195,7 @@ export function Setup({ ws, run, finish }) {
           </>
         )}
         {step === 3 && (
-          <>
-            <p>
-              Connect Confluence in Atlassian Administration, then enter the page IDs of your
-              approved guidance. A historical Jira issue can be selected for each request.
-            </p>
-            <div className="grid">
-              <Input
-                label="Firm SOP page ID"
-                value={draft.sopPage}
-                onChange={(v) => set('sopPage', v)}
-              />
-              <Input
-                label="Requester guideline page ID"
-                value={draft.bankPage}
-                onChange={(v) => set('bankPage', v)}
-              />
-            </div>
-            <FormatSettings formats={draft.formats} onChange={v=>set('formats',v)} propertyTypes={PROPERTY_TYPES}/>
-          </>
+          <KnowledgeSetup draft={draft} set={set} run={run} connected={ws.confluenceConnected} />
         )}
         {step === 4 && (
           <>
@@ -308,7 +300,9 @@ export function Setup({ ws, run, finish }) {
               <dt>Field executives</dt>
               <dd>{draft.locations ? draft.locations.flatMap((o) => o.employees).filter((p) => p.role !== 'office').length : draft.fieldTeam.length}</dd>
               <dt>Knowledge sources</dt>
-              <dd>{[draft.sopPage, draft.bankPage].filter(Boolean).length + (draft.formats?.length || 0)}</dd>
+              <dd>{sourceCount
+                ? 'Built-in library and ' + sourceCount + ' Confluence ' + (sourceCount === 1 ? 'page' : 'pages')
+                : 'Built-in library only · Confluence is optional'}</dd>
             </dl>
             <Notice>
               Activation checks Jira status mappings and reads each configured source as your

@@ -4,7 +4,7 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
-const environment = 'development';
+const environment = process.env.APPRAISE_ENVIRONMENT || 'development';
 
 async function forgeJson(...args) {
   const { stdout } = await run('forge', [...args, '--json'], { timeout: 60_000 });
@@ -18,7 +18,7 @@ test('appraise.ai cloud installation', async (t) => {
   const installation = installations.find(
     (row) => row.site === site && row.environment === environment,
   );
-  assert.ok(installation, 'Expected a development installation on ' + site);
+  assert.ok(installation, 'Expected a ' + environment + ' installation on ' + site);
 
   await t.test('Jira and Confluence share an up-to-date installation', () => {
     assert.match(installation.product, /\bJira\b/);

@@ -27,6 +27,60 @@ async function isolatedPreview(t, mode, viewport) {
   return { page, url, site };
 }
 
+test('onboarding explains the Jira-only path and verifies optional Confluence pages in place', async (t) => {
+  const { page, url, site } = await isolatedPreview(t, false, { width: 390, height: 844 });
+  const originalApi = site.api;
+  let connected = false;
+  site.api = (actor) => ({ ...originalApi(actor), confluenceConnected: connected });
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const go = async (name) => {
+    await button(name).click();
+    await page.locator('.content[aria-busy="false"]').waitFor();
+  };
+  await page.goto(url);
+  await page.getByText(/Confluence is optional/).waitFor();
+  await button('Jira Automation rule for Rovo').waitFor();
+  await go('4 Knowledge sources');
+  const sop = page.getByLabel('Firm SOP page ID');
+  const bank = page.getByLabel('Requester guideline page ID');
+  await sop.fill('');
+  await bank.fill('');
+  await button('Atlassian Administration').waitFor();
+  await go('Check connection');
+  await page.getByText(/Confluence is not connected/).waitFor();
+  await go('7 Test and activate');
+  await page.getByText(/Built-in library only/).waitFor();
+  await go('Test and activate');
+  await go('Knowledge Brain');
+  await page.getByText('Using the built-in library').waitFor();
+  await page.getByText('Read the field and valuation knowledge sources').click();
+  await page.getByLabel('Knowledge source').selectOption('case-template');
+  assert.match(await page.locator('.skill-text').innerText(), /Evidence register/);
+  await go('Set up Confluence');
+  assert.equal(await sop.inputValue(), '');
+  connected = true;
+  await go('Check connection');
+  await page.getByText('Connected to this site', { exact: true }).waitFor();
+  await sop.fill('901');
+  await bank.fill('999');
+  await go('Check pages');
+  await page.getByText(/Northstar inspection SOP · v1/).waitFor();
+  await page.getByText(/Unavailable. Check the site connection/).waitFor();
+  await bank.fill('902');
+  assert.equal(await page.getByText(/Northstar inspection SOP · v1/).count(), 0);
+  await go('Check pages');
+  await page.getByText(/Meridian evidence guidelines · v1/).waitFor();
+  assert.equal((await site.store.read('config:20')).data.sopPage, '');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await go('7 Test and activate');
+  await page.getByText(/Built-in library and 2 Confluence pages/).waitFor();
+  await go('Test and activate');
+  await go('Knowledge Brain');
+  await button('Northstar inspection SOP · v1').waitFor();
+  await button('Meridian evidence guidelines · v1').waitFor();
+  assert.equal(await button('Set up Confluence').count(), 0);
+});
+
 test('a Jira reassignment can be confirmed and the inspection started directly from visit verification', async (t) => {
   const { page, url, site } = await isolatedPreview(t, 'firm', {
     width: 390,

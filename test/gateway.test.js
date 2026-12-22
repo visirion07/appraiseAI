@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeAtlassian } from '../src/atlassian.js';
+import { makeAtlassian, confluenceConnection } from '../src/atlassian.js';
 import { postOriginal } from '../ui/jira-file.js';
 import { readAgentContext } from '../src/agent.js';
 import { fixture } from '../scripts/fixture.js';
@@ -11,6 +11,18 @@ const response = (body, status = 200) => ({
   ok: status >= 200 && status < 300,
   status,
   json: async () => body,
+});
+test('Confluence status uses the current Forge installation and handles missing metadata', () => {
+  const jira = { resourceOwner: 'jira' };
+  assert.equal(confluenceConnection({ contexts: [jira] }), false);
+  assert.equal(confluenceConnection({ contexts: [jira, { resourceOwner: 'confluence' }] }), true);
+  assert.equal(confluenceConnection({ contexts: [
+    { toString: () => 'ari:cloud:jira::site/example' },
+    { toString: () => 'ari:cloud:confluence::site/example' },
+  ] }), true);
+  assert.equal(confluenceConnection(), null);
+  assert.equal(confluenceConnection({ contexts: [] }), null);
+  assert.equal(confluenceConnection({ contexts: [jira, {}] }), null);
 });
 const row = {
   id: '24',

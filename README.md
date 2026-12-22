@@ -66,11 +66,13 @@ Use one Jira Automation rule for both case preparation and report drafting. Depl
 
 On enrollment, the app assigns the visit immediately and requests instructions and evidence questions. The executive can accept or reject while Rovo prepares the brief. On field submission, the task asks for prose keyed to the report’s exact section headings and supplies the accepted evidence and calculated working. The receiver matches each response to the pending issue and version. Existing report-only rules should use the message above.
 
-After installing both products, run `APPRAISE_SITE=YOUR-SITE.atlassian.net npm run test:cloud` with the signed-in Forge CLI. This reads Atlassian's installation records, checks the deployed Jira and Rovo modules and their handlers, and verifies that the appraisal storage index is active. Use the cloud acceptance case below to test the workflow with actual Jira users.
+After connecting both products, run `APPRAISE_SITE=YOUR-SITE.atlassian.net npm run test:cloud` with the signed-in Forge CLI. This checks the development installation by default. Add `APPRAISE_ENVIRONMENT=production` to check the production installation separately. The test confirms that Jira and Confluence share the installation, checks the deployed Jira and Rovo modules and their handlers, and verifies the storage indexes. Use the cloud acceptance case below to test the workflow with actual Jira users.
 
 ## Configure knowledge and firm formats
 
-In **Configuration → Knowledge sources**, register the published Confluence pages for the firm. The optional SOP and requester guide provide instructions. **Firm document formats** defines what the team collects and what its officer submits.
+The built-in library works with Jira alone. For custom guidance, a site admin connects Confluence to each appraise.ai installation on the same site. In each Jira project, open **Configuration → Knowledge sources**. Use **Check connection** before entering page IDs and **Check pages** to preview titles and versions with your account. **Test and activate** checks access again and saves the configuration. See the [Confluence walkthrough](docs/submission/judges.md#connect-confluence-optional).
+
+The optional SOP and requester guide provide instructions. **Firm document formats** defines what the team collects and what its officer submits.
 
 1. Add a **Field case document** or **Officer report** and enter its numeric Confluence page ID. Each document type can have its own default and specific rules. A blank scope covers the firm. Enter any combination of requester, branch, program and property type to narrow it.
 2. At intake, the app compares the scope with the engagement and picks the match with the most specified fields. An equally specific match to a different page requires a more specific rule. The case retains the selected page and published version. Later edits to the template apply to future cases.

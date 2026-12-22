@@ -4,6 +4,50 @@ import { fixture } from '../scripts/fixture.js';
 import { makeService } from '../src/service.js';
 import { config, form, intake } from './fixtures.js';
 
+test('a project admin can check guidance and formats without persisting changes or exposing page text', async () => {
+  const site = fixture();
+  const actor = { projectId: '20', accountId: 'admin' };
+  const api = site.api('admin');
+  const service = makeService(api, site.store);
+  api.confluenceConnected = false;
+  assert.equal((await service.workspace(actor)).confluenceConnected, false);
+  assert.deepEqual(await service.checkKnowledgeSources(actor, { connected: true }), {
+    connected: false, results: [],
+  });
+  const input = {
+    sopPage: '901', bankPage: '999', formats: [{ kind: 'report', pageId: '902' }],
+  };
+  await assert.rejects(
+    makeService(site.api('office'), site.store).checkKnowledgeSources(
+      { ...actor, accountId: 'office' }, { ...input, admin: true },
+    ),
+    /administrator permission/,
+  );
+  await assert.rejects(service.checkKnowledgeSources(actor, { sopPage: 'example.org' }), /numeric/);
+  await assert.rejects(service.checkKnowledgeSources(actor, { formats: [{ kind: 'case' }] }), /numeric/);
+  api.confluenceConnected = true;
+  const check = await service.checkKnowledgeSources(actor, input);
+  assert.equal(check.connected, true);
+  assert.deepEqual(check.results[0], {
+    label: 'Firm SOP', pageId: '901', title: 'Northstar inspection SOP', version: 1,
+  });
+  assert.equal(check.results[1].title, undefined);
+  assert.equal(check.results[1].pageId, '999');
+  assert.equal(check.results[2].label, 'Officer report format');
+  assert.equal(check.results[2].title, 'Meridian evidence guidelines');
+  assert.equal(await site.store.read('config:20'), undefined);
+  // Previewing a readable source cannot bypass a later loss of access at activation.
+  await site.store.write('config:20', 0, config);
+  api.page = async () => { throw Error('No access'); };
+  await assert.rejects(
+    service.configure(actor, { revision: 1, config: { ...config, sopPage: '901' } }),
+    /Firm SOP .*901.*Knowledge sources/,
+  );
+  assert.equal((await site.store.read('config:20')).revision, 1);
+  await service.configure(actor, { revision: 1, config });
+  assert.equal((await site.store.read('config:20')).revision, 2);
+});
+
 test('the field team sees its case copy while raw formats, agent guidance and report targets honor current source access', async () => {
   const site = fixture();
   const account = (accountId) => ({ projectId: '20', accountId });

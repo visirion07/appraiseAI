@@ -4,6 +4,8 @@ Walk one fictional valuation from a bank request to a filed PDF. Deliberately le
 
 **You'll need** a Jira Cloud test site with Rovo agents and Jira Automation enabled. A site admin installs the app. One project admin can play the office, field and reviewer roles. Use your own Atlassian login. There is no separate app password, API key or mailbox to connect.
 
+**For the quickest test**, use the built-in library and skip Confluence setup. The field checklists, report forms and missing-photo check work in Jira alone. Enable the [Rovo rule](#2-enable-the-rovo-rule-before-creating-a-case) before intake. To see your own guidance in Knowledge Brain, follow [Connect Confluence](#connect-confluence-optional).
+
 ## 1. Install and set up one office
 
 1. Open the installation link in the submission and select **Get app → Choose a site**. Select a test site you administer, review the permissions and click **Install**. Jira is required. Confluence is optional. Use a team-managed Kanban project with Task and Subtask, attachments enabled, and permission to create, edit, assign and transition work items. Make sure you can be assigned a Task.
@@ -15,7 +17,7 @@ Walk one fictional valuation from a bank request to a filed PDF. Deliberately le
 | Firm details | Enter `Northstar Property Valuations` and select `sq ft`. |
 | Jira project | Choose **Task** for valuations and **Subtask** for corrections. |
 | Workflow | Map **New request** to To Do. Map **Assigned**, **Data collection** and **Report review** to In Progress. Map **Submitted** and **Closed** to Done. Use equivalent statuses if yours have different names. |
-| Knowledge sources | Leave page IDs and firm formats blank to use the bundled knowledge. |
+| Knowledge sources | Look for **Built-in library ready**. Leave the page IDs and firm formats blank and select **Continue**. A disconnected Confluence status is expected on a Jira-only install. |
 | Inspection templates | Enter `Meridian Bank` as the requester profile and enable **Vacant land**. |
 | Team permissions | Search your name with **Find users** and select yourself in **Person to add**. Choose **Add office**, name it `Jaipur` and enter `Jaipur, 302021` in **Office PINs or areas**. Click **Add selected employee**, select **Both** and enter `Jaipur, 302021` in **Field coverage**. Under **Reviewing officers**, click **Add me**. |
 
@@ -90,8 +92,17 @@ Apply the Gmail label `ready-for-processing` to the example after connecting. Ch
 
 **Test without Gmail access.** Download [the source ZIP](https://github.com/visirion07/appraiseAI/archive/refs/heads/main.zip), unzip it, and use Node.js 24 with npm in the folder containing `package.json`. Run `npm ci`, then `npm run dev -- --mail-demo`. Open the printed local URL and choose **Mailbox → Poll now**. Check **Summary** for imported work and poll again to see duplicate handling. This local preview simulates the mailbox, Jira and Rovo.
 
-## Optional features and troubleshooting
+## Connect Confluence (optional)
 
-- **Knowledge Brain** shows the bundled field and report references. For your own fictional template, connect Confluence on the same site in **Atlassian Administration → Connected apps**. Publish a test page with headings and a paragraph such as `Required: Plot boundary material`. In **Configuration → Knowledge sources → Firm document formats**, add a **Field case document** with its numeric page ID and activate it. Give your account and the rule connection page access. Create a new case with a different reference to pick up the new version.
+1. A site admin can connect Confluence during installation. To connect it later, open [Atlassian Administration](https://admin.atlassian.com/), select the site where Jira is installed and open **Connected apps → appraise.ai → View app details**. Connect Confluence on that site. Each installation needs its own connection. [Atlassian's installation guide](https://support.atlassian.com/organization-administration/docs/installing-and-managing-app-access/)
+2. On that site's Confluence, publish a fictional procedure such as “Record all four boundaries and who was present at the visit.” Give the tester and the Jira Automation connection account permission to view it. Copy the number after `/pages/` from the published page URL. Your test site has its own pages and IDs.
+3. In **Configuration → Knowledge sources**, select **Check connection** with the fields blank. Enter the number in **Firm SOP page ID**. For bank-specific guidance, add a second published page in **Requester guideline page ID**. It applies to the requester named under **Inspection templates**.
+4. Select **Check pages** and confirm each title and version. If a page is unavailable, check the site connection, ID and view permissions. Select **Test and activate** to save, then open **Knowledge Brain** to see the excerpts. Create a new case to use the new guidance. Existing cases keep the source IDs selected at intake.
+
+For a custom inspection form, publish a separate page with headings and a paragraph such as `Required: Plot boundary material`. Under **Firm document formats**, add a **Field case document** with its numeric page ID. Check the pages and activate again.
+
+## Troubleshooting
+
+- **Using the built-in library** means the project has no linked Confluence pages. Expand **Read the field and valuation knowledge sources** to browse the library, or choose **Set up Confluence** as a project admin.
 - **Waiting for Rovo** after two minutes? Check the rule's audit log, its Labels condition, both actions and the reviewing officer's permissions. After fixing the rule, refresh and use **Retry case preparation** or **Retry drafting**. If **Use agent** is missing, check your site's Rovo and Automation access.
 - **Jira update pending** means a Jira operation needs attention. Check assignment, attachment and workflow permissions, then select **Retry Jira update** on the existing case. Reuse that case to avoid duplicate requests.

@@ -111,7 +111,8 @@ function App() {
   const [ws, setWs] = useState(null),
     [detail, setDetail] = useState(null),
     [id, setId] = useState(''),
-    [tab, setTab] = useState('Summary');
+    [tab, setTab] = useState('Summary'),
+    [startAtKnowledge, setStartAtKnowledge] = useState(false);
   const [rows, setRows] = useState([]),
     [activity, setActivity] = useState([]),
     [sources, setSources] = useState(null);
@@ -216,10 +217,11 @@ function App() {
       clearTimeout(timer);
     };
   }, [waiting, id]);
-  async function nav(t) {
+  async function nav(t, openKnowledgeSetup = false) {
     setError('');
     setDetail(null);
     setId('');
+    if (t === 'Configuration') setStartAtKnowledge(openKnowledgeSetup);
     setTab(t);
     if (t === 'Knowledge Brain') setSources(await host.call('knowledge'));
     if (t === 'Activity')
@@ -304,7 +306,7 @@ function App() {
         {ws &&
           tab === 'Configuration' &&
           (ws.roles.admin ? (
-            <Setup ws={ws} run={run} finish={boot} />
+            <Setup ws={ws} run={run} finish={boot} startAtKnowledge={startAtKnowledge} />
           ) : (
             <Notice>A project administrator can activate appraise.ai for this project.</Notice>
           ))}
@@ -321,7 +323,11 @@ function App() {
         {ws?.config && tab === 'Knowledge Brain' && sources && (
           <section className="panel">
             <h2>Knowledge Brain</h2>
-            <SourceList sources={sources} />
+            <SourceList
+              sources={sources}
+              workspace
+              configure={ws.roles.admin ? () => run(() => nav('Configuration', true)) : null}
+            />
           </section>
         )}
         {ws?.config && tab === 'Activity' && (

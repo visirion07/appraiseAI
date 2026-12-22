@@ -226,7 +226,7 @@ export function History({ rows }) {
     <p className="empty">No activity yet.</p>
   );
 }
-export function SourceList({ sources }) {
+export function SourceList({ sources, workspace = false, configure }) {
   return (
     <div>
       {(sources.formats || []).map((format, i) => (
@@ -280,7 +280,16 @@ export function SourceList({ sources }) {
         </div>
       )}
       {!sources.pages.length && !sources.history && !sources.formats?.length && (
-        <p className="empty">No linked sources.</p>
+        <div className="knowledge-ready">
+          <strong>Using the built-in library</strong>
+          <p>Explore field checklists, evidence requirements and report forms below.</p>
+          {workspace && (configure ? (
+            <>
+              <p>To add your own guidance, connect Confluence on this site and select pages for this project.</p>
+              <Button onClick={configure}>Set up Confluence</Button>
+            </>
+          ) : <p>A project admin can add Confluence pages in Configuration → Knowledge sources.</p>)}
+        </div>
       )}
       <SkillLibrary />
     </div>

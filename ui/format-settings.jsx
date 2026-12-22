@@ -57,7 +57,7 @@ export function FormatSettings({ formats = [], onChange, propertyTypes }) {
         <summary>How to author a format in Confluence</summary>
         <p>
           Use headings for sections and tables for schedules. On a case page, write{' '}
-          <b>Required: Roof access</b> or put a question in the first cell of an otherwise empty
+          <b>Required: Plot boundary material</b> or put a question in the first cell of an otherwise empty
           row. A trailing * makes a table question required.
         </p>
         <p>

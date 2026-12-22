@@ -439,6 +439,36 @@ dd {
 .source p {
   white-space: pre-line;
 }
+.knowledge-ready {
+  padding: 13px 16px;
+  background: var(--brand-wash);
+  border: 1px solid var(--rule);
+  border-inline-start: 3px solid var(--brand-action);
+  border-radius: 6px;
+  margin: 0 0 16px;
+}
+.knowledge-ready strong {
+  color: var(--brand-heading);
+}
+.knowledge-ready p {
+  margin: 4px 0 0;
+}
+.knowledge-ready > button {
+  margin-top: 10px;
+}
+.knowledge-ready .link,
+.knowledge-admin .link {
+  min-height: auto;
+  padding: 0;
+  text-decoration: underline;
+}
+.knowledge-heading h3 {
+  margin: 0;
+}
+.knowledge-heading small {
+  margin-inline-start: 4px;
+  font-weight: 400;
+}
 .skill-text {
   max-height: 28rem;
   overflow: auto;
