@@ -1,8 +1,8 @@
 # Test appraise.ai on your own Jira Cloud site
 
-[Install appraise.ai for Jira](https://marketplace.atlassian.com/apps/1697604554) · [Rovo rule](#3-enable-the-rovo-rule) · [Sample request](#4-create-a-valuation-without-email) · [Sample email](#7-test-gmail-intake-optional) · [Confluence pages](#8-connect-confluence-to-knowledge-brain-optional) · [Troubleshooting](#troubleshooting)
+[Install appraise.ai for judging](https://visirion07.github.io/appraiseAI/install/?codegeist=2026) · [Marketplace listing](https://marketplace.atlassian.com/apps/1697604554) · [Rovo rule](#3-enable-the-rovo-rule) · [Sample request](#4-create-a-valuation-without-email) · [Sample email](#7-test-gmail-intake-optional) · [Confluence pages](#8-connect-confluence-to-knowledge-brain-optional) · [Troubleshooting](#troubleshooting)
 
-Follow one fictional bank request from assignment to a filed PDF. Leave out one photograph to see how a field executive can catch a gap before leaving the property.
+Use the **Codegeist installation** above for the test. The Marketplace link is a separate listing. Follow one fictional bank request from assignment to a filed PDF. Leave out one photograph to see how a field executive can catch a gap before leaving the property.
 
 **Steps 1–6** use your own Jira Cloud site with Rovo agents and Jira Automation enabled. A site admin installs the app. One project admin can play the office manager, field executive and reviewing officer. Use your own Atlassian login and fictional data. You can complete the walkthrough without access to our site, a separate app password, an API key, Gmail or Confluence.
 
@@ -12,7 +12,7 @@ Follow one fictional bank request from assignment to a filed PDF. Leave out one 
 
 ## 1. Install and open the app
 
-1. As a site admin, open the [appraise.ai installation page](https://marketplace.atlassian.com/apps/1697604554) and select **Get app → Choose a site**. Choose your test site, review the permissions and click **Install** for Jira. Connect Confluence on the same site if you plan to try step 8.
+1. As a site admin, open the [Codegeist installation page](https://visirion07.github.io/appraiseAI/install/?codegeist=2026) and select **Get app → Choose a site**. Choose your test site, review the permissions and click **Install** for Jira. Connect Confluence on the same site if you plan to try step 8.
 2. Create or open a team-managed Kanban project. Jira may call it a **space**. Enable **Task**, **Subtask** and attachments. Use a project admin account that can create, edit, assign and transition work items, upload attachments and be assigned a Task.
 3. In the project's tab bar, select **Add to navigation → Apps → appraise.ai → Add to navigation**. Open **appraise.ai** and allow access if prompted. A new project opens **Set up appraise.ai**.
 
@@ -117,7 +117,7 @@ Save these three public sample JPEGs locally or use three distinct, non-sensitiv
 
 ## 7. Test Gmail intake (optional)
 
-You can connect a dedicated test mailbox to try email intake. For the full walkthrough without mailbox access, use [step 4](#4-create-a-valuation-without-email).
+**Codegeist testers can skip this step.** This installation uses [manual intake in step 4](#4-create-a-valuation-without-email). Live Gmail is not configured for this copy. To preview mailbox intake, use the [local simulation](#test-without-gmail-access). The example below applies only to a separately configured installation.
 
 ### Connect a test mailbox
 
