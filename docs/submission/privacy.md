@@ -18,7 +18,9 @@ Appraise AI can use Forge app logs to troubleshoot failures when your site allow
 
 ## Optional mailbox access
 
-Where the provider is configured, an administrator can connect a Gmail or Microsoft 365 mailbox using OAuth. The provider grants read and modify permissions across that mailbox. The app uses the `ready-for-processing` label or category to select mail for intake and adds `processing` after recording the result. It uses provider APIs to read mailbox and message metadata, tagged conversations and supported files. A conversation may contain untagged material. The app selects tagged messages for import.
+Where the provider is configured, an administrator can connect a Gmail or Microsoft 365 mailbox using OAuth. The provider grants read and modify permissions across that mailbox. Google's [gmail.modify permission](https://developers.google.com/workspace/gmail/api/auth/scopes) also allows composing and sending messages. The intake workflow does not send mail.
+
+The app uses the `ready-for-processing` label or category to select mail for intake and adds `processing` after recording the result. It uses provider APIs to read mailbox and message metadata, tagged conversations and supported files. A conversation may contain untagged material. The app selects tagged messages for import.
 
 Sender and recipient information present in imported content, subject lines, message excerpts, identifiers and attachments may become part of a case in Jira and Forge. The app keeps access and refresh tokens in Forge secret storage. Use a dedicated test mailbox with fictional data. Disconnecting in **Mailbox** stops polling and removes the active stored grant. You can also revoke access at the provider. Disconnecting does not remove previously imported records.
 

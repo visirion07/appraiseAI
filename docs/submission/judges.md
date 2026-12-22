@@ -62,9 +62,30 @@ Save these three synthetic images locally. They are test files from the sample p
 
 Open **Report**. Read the draft, edit a paragraph and complete the four field checks. Choose **Send to office for review**. Reopen the case from **Review queue** if needed. As the officer, review the edits and exhibits, complete the four officer checks and select **Submit report**. Choose **Get report PDF v1 → Download report v1**. Check the PDF for your edit. **Activity** records the handoffs. Filing a report does not email a bank.
 
+## Optional email intake
+
+Use **Create valuation** for the full walkthrough on a new site. The production Gmail client is configured for the demo site and Google is in **Testing**. Each Jira installation has its own [Forge callback URL](https://developer.atlassian.com/platform/forge/runtime-reference/web-trigger-api/). A new site needs its exact **Mailbox → OAuth redirect URL** registered on the Google web client and a dedicated Gmail account on the Google test-user list. Seeing **OAuth client configured** only confirms that the app has credentials. Keep test addresses and access details private.
+
+On an approved site, a project admin selects **Mailbox → Google Gmail → Connect mailbox** and consents with the dedicated tester account. Return to Jira and select **Refresh mailbox status**. Google test grants for Gmail [expire after seven days](https://support.google.com/cloud/answer/15549945). Use only fictional data. To test with a received request, use the following example with a fresh reference.
+
+```text
+Request reference: MB-MAIL-042
+Requester: Meridian Bank
+Applicant: Fictional Homeowner
+Property address: 42 Example Road, Jaipur
+Property ID: Jaipur / Plot 42 Mail Demo
+Property type: Vacant land
+Purpose: Mortgage valuation
+Inspection territory: Jaipur
+PIN code: 302021
+```
+
+Apply the Gmail label `ready-for-processing` to the example after connecting. Choose **Poll now** in Jira or wait for the five-minute poll. Check **Summary** for the new work item and Gmail for the added `processing` label. Polling again should reuse the same intake. Choose **Disconnect mailbox** to stop polling.
+
+**Test without Gmail access.** Download [the source ZIP](https://github.com/visirion07/appraiseAI/archive/refs/heads/main.zip), unzip it, and use Node.js 24 with npm in the folder containing `package.json`. Run `npm ci`, then `npm run dev -- --mail-demo`. Open the printed local URL and choose **Mailbox → Poll now**. Check **Summary** for imported work and poll again to see duplicate handling. This local preview simulates the mailbox, Jira and Rovo.
+
 ## Optional features and troubleshooting
 
 - **Knowledge Brain** shows the bundled field and report references. For your own fictional template, connect Confluence on the same site in **Atlassian Administration → Connected apps**. Publish a test page with headings and a paragraph such as `Required: Plot boundary material`. In **Configuration → Knowledge sources → Firm document formats**, add a **Field case document** with its numeric page ID and activate it. Give your account and the rule connection page access. Create a new case with a different reference to pick up the new version.
-- **Email intake** is optional. The judging deployment has no mailbox provider credentials. To try a fictional inbox separately, download [the source ZIP](https://github.com/visirion07/appraiseAI/archive/refs/heads/main.zip), unzip it, and use Node.js 24 with npm in the folder containing `package.json`. Run `npm ci`, then `npm run dev -- --mail-demo`. Open the printed local URL and choose **Mailbox → Poll now**. Check **Summary** for imported work and poll again to see duplicate handling. This local preview simulates the mailbox, Jira and Rovo.
 - **Waiting for Rovo** after two minutes? Check the rule's audit log, its Labels condition, both actions and the reviewing officer's permissions. After fixing the rule, refresh and use **Retry case preparation** or **Retry drafting**. If **Use agent** is missing, check your site's Rovo and Automation access.
 - **Jira update pending** means a Jira operation needs attention. Check assignment, attachment and workflow permissions, then select **Retry Jira update** on the existing case. Reuse that case to avoid duplicate requests.
