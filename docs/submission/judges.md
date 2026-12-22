@@ -1,6 +1,6 @@
 # Test appraise.ai on your own Jira Cloud site
 
-[Install appraise.ai for Jira](https://visirion07.github.io/appraiseAI/install/) · [Rovo rule](#3-enable-the-rovo-rule) · [Sample request](#4-create-a-valuation-without-email) · [Sample email](#7-test-gmail-intake-optional) · [Confluence pages](#8-connect-confluence-to-knowledge-brain-optional) · [Troubleshooting](#troubleshooting)
+[Install appraise.ai for Jira](https://marketplace.atlassian.com/apps/1697604554) · [Rovo rule](#3-enable-the-rovo-rule) · [Sample request](#4-create-a-valuation-without-email) · [Sample email](#7-test-gmail-intake-optional) · [Confluence pages](#8-connect-confluence-to-knowledge-brain-optional) · [Troubleshooting](#troubleshooting)
 
 Follow one fictional bank request from assignment to a filed PDF. Leave out one photograph to see how a field executive can catch a gap before leaving the property.
 
@@ -12,7 +12,7 @@ Follow one fictional bank request from assignment to a filed PDF. Leave out one 
 
 ## 1. Install and open the app
 
-1. As a site admin, open the [appraise.ai installation page](https://visirion07.github.io/appraiseAI/install/) and select **Get app → Choose a site**. Choose your test site, review the permissions and click **Install** for Jira. Connect Confluence on the same site if you plan to try step 8.
+1. As a site admin, open the [appraise.ai installation page](https://marketplace.atlassian.com/apps/1697604554) and select **Get app → Choose a site**. Choose your test site, review the permissions and click **Install** for Jira. Connect Confluence on the same site if you plan to try step 8.
 2. Create or open a team-managed Kanban project. Jira may call it a **space**. Enable **Task**, **Subtask** and attachments. Use a project admin account that can create, edit, assign and transition work items, upload attachments and be assigned a Task.
 3. In the project's tab bar, select **Add to navigation → Apps → appraise.ai → Add to navigation**. Open **appraise.ai** and allow access if prompted. A new project opens **Set up appraise.ai**.
 
